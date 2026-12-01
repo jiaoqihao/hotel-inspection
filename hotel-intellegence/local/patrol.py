@@ -15,6 +15,7 @@ import av
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field, SecretStr, ValidationError
 
+from local import workspaces
 from local.camera_collector.capture import capture
 from local.camera_collector.credentials import protect
 from local.vision_model import PROFILES
@@ -46,6 +47,8 @@ def settings(camera, require_url=True):
     data = dict(name=name, minutes=camera.minutes, scene=camera.scene, standard=camera.standard.strip())
     if require_url or 'hotel' in camera.model_fields_set:
         data['hotel'] = camera.hotel.strip()
+        if require_url or workspaces.current.get():
+            data['hotel'] = workspaces.assigned(data['hotel'])
         if not valid_hotel(data['hotel']):
             raise ValueError('酒店名称无效')
     for field in ('tieStyle', 'hairStyle'):
@@ -278,7 +281,13 @@ def service(request):
 
 @router.get('')
 def overview(request: Request, hotel: str | None = None):
-    return service(request).overview(hotel)
+    hotel = workspaces.assigned(hotel)
+    result = service(request).overview(hotel)
+    if workspaces.camera_scope() is not None:
+        result.update(hotels=[hotel], collectorHotels=[hotel] if hotel in result['collectorHotels'] else [])
+    if workspaces.legacy_camera.get():
+        result['collectorHotels'] = request.app.state.hotels
+    return result
 
 
 @router.post('/cameras')
@@ -305,10 +314,12 @@ async def edit(key: str, request: Request):
         with patrol.connection() as db:
             db.execute('BEGIN IMMEDIATE')
             row = db.execute('SELECT hotel,fingerprint,phase FROM cameras WHERE id=?',(key,)).fetchone()
-            if not row:
+            if not row or (workspaces.camera_scope() is not None and row['hotel'] != workspaces.camera_scope()):
                 raise HTTPException(404,'点位不存在')
             hotel = data.get('hotel', row['hotel'])
             patrol.validate_assignment(hotel)
+            if workspaces.legacy_camera.get() and hotel and hotel not in request.app.state.hotels:
+                raise HTTPException(400, '请选择已登记的酒店')
             moving = hotel != row['hotel']
             if moving and row['phase'] != 'idle':
                 raise HTTPException(409, '请等待当前巡检完成后再调整酒店')
@@ -337,7 +348,7 @@ def control(key: str, action: str, request: Request):
     with patrol.connection() as db:
         db.execute('BEGIN IMMEDIATE')
         row = db.execute('SELECT * FROM cameras WHERE id=?',(key,)).fetchone()
-        if not row:
+        if not row or (workspaces.camera_scope() is not None and row['hotel'] != workspaces.camera_scope()):
             raise HTTPException(404,'点位不存在')
         if action == 'pause':
             db.execute('UPDATE cameras SET enabled=0 WHERE id=?',(key,))

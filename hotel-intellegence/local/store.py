@@ -5,7 +5,8 @@ import os
 from pathlib import Path
 from urllib.parse import urlsplit
 import uvicorn
-from local.platform_db import database, migrate
+from local import workspaces
+from local.platform_db import ROOT, database, migrate, registered_hotels
 
 
 def main():
@@ -31,8 +32,15 @@ def main():
         parser.error("请检查证书及私钥路径")
     migrate()
     with database() as db:
-        if not db.execute("SELECT 1 FROM users WHERE role='管理员'").fetchone():
-            parser.error("请先用 python -m local.access 创建管理员")
+        has_admin = bool(db.execute("SELECT 1 FROM users WHERE role='管理员' LIMIT 1").fetchone())
+    if not has_admin:
+        for hotel in registered_hotels(ROOT):
+            with workspaces.select(hotel), database() as db:
+                if db.execute("SELECT 1 FROM users WHERE role='管理员' LIMIT 1").fetchone():
+                    has_admin = True
+                    break
+    if not has_admin:
+        parser.error("请先用 python -m local.access 创建管理员，可用 --hotel 指定酒店")
     os.environ["HOTEL_STORE_ORIGIN"] = args.origin.rstrip("/")
     uvicorn.run(
         "local.server:app",

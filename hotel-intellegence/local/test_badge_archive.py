@@ -310,7 +310,8 @@ class BadgeArchiveTests(unittest.TestCase):
             self.assertEqual(result.json()["segments"],original["segments"])
             self.assertEqual(result.json()["id"],"empty")
             self.assertEqual(self.client.post(path).status_code,409)
-            submit.assert_called_once_with(server.process,"empty")
+            submit.assert_called_once()
+            self.assertEqual(submit.call_args.args[1:], (server.process, "empty"))
 
     def test_scene_is_readable_before_report_finishes(self):
         from concurrent.futures import ThreadPoolExecutor

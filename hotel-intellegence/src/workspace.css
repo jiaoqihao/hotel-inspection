@@ -110,3 +110,7 @@
   .work-card-head { padding: 14px; flex-wrap: wrap; }
   .work-settings .tag { white-space: normal; }
 }
+
+.workspace-hotel { white-space: nowrap; display: inline-flex; align-items: center; gap: .45rem; font-size: .85rem; }
+.workspace-hotel select { width: auto; margin: 0; max-width: 12rem; font: inherit; color: inherit; }
+.hotel-directory { display: grid; gap: .7rem; }

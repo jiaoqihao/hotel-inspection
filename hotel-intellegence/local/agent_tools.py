@@ -15,7 +15,7 @@ from starlette.concurrency import run_in_threadpool
 from jsonschema import Draft202012Validator
 import httpx
 
-from local import badge_scripts, platform_db
+from local import badge_scripts, platform_db, workspaces
 from local.agent_catalog import catalog, needs_confirmation, resolved_path
 
 CHINA = timezone(timedelta(hours=8))
@@ -260,7 +260,7 @@ def recording_html(item):
         html
         + "<h1>"
         + title
-        + "</h1>"
+        + "</h1><p>" + escape(item.get("hotel") or "未分配酒店") + "</p>"
         + section(item["report"])
         + (
             "<h2>原话转写</h2>" + section(item["segments"])
@@ -322,8 +322,8 @@ def business_day(args):
         with vision_api.report_index() as db:
             rows = []
             for key, title, created, state, scene in db.execute(
-                "SELECT id,filename,created,state,scene FROM jobs WHERE date(created,'+8 hours')=? ORDER BY created,id",
-                (day,),
+                "SELECT id,filename,created,state,scene FROM jobs WHERE date(created,'+8 hours')=? AND (? IS NULL OR hotel=?) ORDER BY created,id",
+                (day, workspaces.camera_scope(), workspaces.camera_scope()),
             ):
                 try:
                     report = vision_api.detail(key)
@@ -539,7 +539,7 @@ async def execute(app, actor, tool, args, call_id):
         )
         return {"data": data, "evidence": refs}
     elif name == "device_position":
-        rows = server.badge_sync.directory.rows()["devices"]
+        rows = app.state.badge_sync.directory.rows()["devices"]
         matches = [
             r for r in rows if r["number"] == args["number"] and not r["retired"]
         ]

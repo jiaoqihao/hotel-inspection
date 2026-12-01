@@ -28,7 +28,10 @@ from local.agent_tools import (
 )
 from local.badge_analysis import MODEL
 
+from local import workspaces
+
 router = APIRouter(prefix="/api/agent")
+
 active = {}
 MODEL_URL = "https://api.deepseek.com/chat/completions"
 
@@ -73,7 +76,7 @@ def messages(key):
                         )
                         receipts.extend(result.get("evidence", []))
             item["evidence"].extend(receipts)
-            if item["state"] == "running" and item["id"] not in active:
+            if item["state"] == "running" and (workspaces.current.get(), item["id"]) not in active:
                 item["state"] = "interrupted"
             out.append(item)
         return out
@@ -133,7 +136,7 @@ def media(key: str, request: Request):
 @router.post("/uploads")
 def stage_file(request: Request, file: UploadFile = File(...)):
     owner = actor(request)
-    folder = platform_db.DB.parent / "agent-uploads"
+    folder = workspaces.data_path(platform_db.DB).parent / "agent-uploads"
     folder.mkdir(exist_ok=True)
     path = folder / uid()
     name = Path(file.filename or "附件").name
@@ -402,7 +405,7 @@ async def run_loop(app, owner, tid, question, run):
                                     ),
                                 ]
                                 if name == "device_position":
-                                    from local.server import badge_sync
+                                    badge_sync = app.state.badge_sync
 
                                     matched = [
                                         {"编号": d["number"], "名称": d["name"]}
@@ -545,7 +548,7 @@ async def run_loop(app, owner, tid, question, run):
                 text=(run["text"] + "\n已停止。已完成的操作可查看右侧回执。").strip(),
             )
         persist(run)
-        active.pop(run["id"], None)
+        active.pop((workspaces.current.get(), run["id"]), None)
 
 
 @router.post("/runs")
@@ -577,7 +580,7 @@ async def start(body: Turn, request: Request):
             if not original or original[0] != question:
                 raise HTTPException(409, "相同请求编号的指令已变化")
             return dict(thread=prior["thread"], run=run_id)
-        if any(r["thread"] == tid for r in active.values()):
+        if any(h == workspaces.current.get() and r["thread"] == tid for (h, _), r in active.items()):
             raise HTTPException(409, "当前会话正在回答")
         now = time.time()
         if not body.thread:
@@ -606,7 +609,7 @@ async def start(body: Turn, request: Request):
         stop=False,
         in_tool=False,
     )
-    active[run_id] = run
+    active[workspaces.current.get(), run_id] = run
     run["task"] = asyncio.create_task(run_loop(request.app, owner, tid, question, run))
     return dict(thread=tid, run=run_id)
 
@@ -614,7 +617,7 @@ async def start(body: Turn, request: Request):
 @router.post("/runs/{key}/stop")
 async def stop(key: str, request: Request):
     owner = actor(request)
-    run = active.get(key)
+    run = active.get((workspaces.current.get(), key))
     if run and run["owner"] == owner:
         run["stop"] = True
         if run.get("started") and not run["in_tool"]:
@@ -635,8 +638,9 @@ async def events(key: str, request: Request):
 
     async def stream():
         previous = None
-        while key in active:
-            run = active[key]
+        scope_key = (workspaces.current.get(), key)
+        while scope_key in active:
+            run = active[scope_key]
             event = dump({k: run[k] for k in ("text", "state", "evidence", "progress")})
             if event != previous:
                 yield "data: " + event + "\n\n"

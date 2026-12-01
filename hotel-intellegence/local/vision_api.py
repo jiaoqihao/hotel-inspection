@@ -18,6 +18,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel, Field
 import requests
 
+from local import workspaces
 from local.local_ports import VISION_PORT
 from local.patrol import valid_hotel
 from local.setup_vision import FILES, MODEL, PROJECTOR
@@ -59,6 +60,8 @@ def find(job_id):
         raise HTTPException(404, '找不到巡检记录')
     folder = STORE / job_id
     if not (folder / 'report.json').is_file():
+        raise HTTPException(404, '找不到巡检记录')
+    if workspaces.camera_scope() is not None and read(folder).get('hotel', '') != workspaces.camera_scope():
         raise HTTPException(404, '找不到巡检记录')
     return folder
 
@@ -321,13 +324,15 @@ def submit_capture(camera, samples, captured, run_id):
 
 @router.get('/status')
 def status():
+    hotel = workspaces.camera_scope()
     with report_index() as db:
-        hotels = [r[0] for r in db.execute('SELECT DISTINCT hotel FROM jobs ORDER BY hotel')]
+        hotels = [hotel] if hotel is not None else [r[0] for r in db.execute('SELECT DISTINCT hotel FROM jobs ORDER BY hotel')]
     return {'installed': installed(), 'model': MODEL_NAME, 'profiles': PROFILES, 'poseInstalled': pose_ready(), 'hotels': hotels}
 
 
 @router.get('/jobs')
 def jobs(limit: int = -1, offset: int = 0, pending:bool=False, hotel: str | None = None):
+    hotel = workspaces.assigned(hotel)
     with report_index() as db:
         db.row_factory = sqlite3.Row
         filters, parameters = [], []
@@ -399,7 +404,7 @@ def create(file: UploadFile = File(...), scene: str = Form('公区卫生'), inte
            standard: str = Form(''), checks: str = Form(''), tieStyle: str = Form('', max_length=400),
            hairStyle: str = Form('', max_length=400), hotel: str = Form('', max_length=80)):
     ext = Path(file.filename or '').suffix.lower()
-    hotel = hotel.strip()
+    hotel = workspaces.assigned(hotel.strip())
     if not valid_hotel(hotel):
         raise HTTPException(400, '酒店名称无效')
     if ext not in IMAGE | VIDEO or scene not in PROFILES or not 1 <= interval <= 120 or len(standard) > 1200:

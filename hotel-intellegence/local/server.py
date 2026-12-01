@@ -1,7 +1,8 @@
 """Local audio transcription and evidence-backed scene reports."""
 import asyncio
 import concurrent.futures
-from contextlib import asynccontextmanager, contextmanager
+from contextlib import AsyncExitStack, asynccontextmanager, contextmanager
+from contextvars import copy_context
 from datetime import datetime, timezone
 import json
 import math
@@ -15,7 +16,7 @@ import time
 import uuid
 
 import av
-from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi import APIRouter, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 import numpy as np
@@ -24,11 +25,11 @@ import requests
 import sherpa_onnx
 from starlette.concurrency import run_in_threadpool
 from local.badge_sync import BadgeSync, SyncError
-from local import access, badge_archive, badge_scripts, wecom_api
+from local import workspaces, access, badge_archive, badge_scripts, wecom_api
 from local.wecom_delivery import Delivery
 from local.badge_analysis import MODEL, REPORT_VERSION, SCENES, analyze_segments
 from local.local_ports import LOCAL_ORIGINS
-from local.platform_db import migrate, database
+from local.platform_db import migrate, database, registered_hotels
 from local.phone import PhoneWorker, router as phone_router
 from local.speech import recognize_turns, speakers_ready
 
@@ -47,7 +48,7 @@ MAX_BYTES = 150 * 1024 * 1024
 
 @contextmanager
 def connection():
-    c = sqlite3.connect(DB, timeout=30)
+    c = sqlite3.connect(workspaces.data_path(DB), timeout=30)
     c.row_factory = sqlite3.Row
     try:
         with c:
@@ -55,17 +56,22 @@ def connection():
     finally:
         c.close()
 
-with connection() as c:
-    c.execute('CREATE TABLE IF NOT EXISTS records (id TEXT PRIMARY KEY, data TEXT NOT NULL)')
-    badge_archive.migrate(c)
-    for row in c.execute('SELECT * FROM records').fetchall():
-        item = json.loads(row['data'])
-        if item['status'] in ['queued', 'diarizing', 'transcribing', 'analyzing']:
-            if item.get('autoAnalyze'):
-                item.update(status='uploaded', error=None, progress=0)
-            else:
-                item.update(status='error', error='上次服务已中断。请重新分析。')
-            c.execute('UPDATE records SET data=? WHERE id=?', (json.dumps(item, ensure_ascii=False), item['id']))
+def migrate_recordings():
+    workspaces.data_path(AUDIO).mkdir(parents=True, exist_ok=True)
+    with connection() as c:
+        c.execute('CREATE TABLE IF NOT EXISTS records (id TEXT PRIMARY KEY, data TEXT NOT NULL)')
+        badge_archive.migrate(c)
+        for row in c.execute('SELECT * FROM records').fetchall():
+            item = json.loads(row['data'])
+            if item['status'] in ['queued', 'diarizing', 'transcribing', 'analyzing']:
+                if item.get('autoAnalyze'):
+                    item.update(status='uploaded', error=None, progress=0)
+                else:
+                    item.update(status='error', error='上次服务已中断。请重新分析。')
+                c.execute('UPDATE records SET data=? WHERE id=?', (json.dumps(item, ensure_ascii=False), item['id']))
+
+
+migrate_recordings()
 
 def all_records():
     with connection() as c:
@@ -102,7 +108,7 @@ def model_status():
     sense = (MODELS / 'sensevoice/model.int8.onnx').exists() and (MODELS / 'sensevoice/tokens.txt').exists()
     return {'asr': sense, 'diarization': speakers_ready(MODELS), 'analysis': True,
             'semantic': bool(os.environ.get('DEEPSEEK_API_KEY', '').strip()), 'provider': 'deepseek',
-            'storage': str(ROOT), 'asrModel': 'SenseVoice · 连续发言转写',
+            'storage': str(workspaces.data_path(DB).parent), 'asrModel': 'SenseVoice · 连续发言转写',
             'speakerModel': 'Pyannote + 3D-Speaker · 本地声纹聚类',
             'analysisModel': MODEL, 'badgeReportVersion': REPORT_VERSION, 'maxMinutes': 30, 'maxMB': 150}
 
@@ -113,23 +119,19 @@ from local.vision_api import repair_gesture_times, submit_capture, submit_event
 
 
 @asynccontextmanager
-async def lifespan(app):
-    app.state.collector_tokens = collector_api.configured_tokens()
-    scheduler = Patrol(ROOT, submit_capture, submit_event=submit_event,
-                       frontdesk_capture=bool(app.state.collector_tokens), collector_hotels=app.state.collector_tokens.keys())
-    repair_gesture_times(scheduler)
-    app.state.patrol = scheduler
+async def business_workers(app):
     migrate()
     with database() as db:
         db.execute("UPDATE agent_messages SET state='interrupted' WHERE state='running'")
         db.execute("""UPDATE agent_calls SET state='interrupted',result=?
             WHERE state='running'""",(json.dumps({"error":"服务重启，执行结果待核对。请查阅业务记录。"},ensure_ascii=False),))
+    badge_sync = app.state.badge_sync
+    delivery = app.state.delivery
     phones = PhoneWorker()
     app.state.phones=phones
     phones.start()
-    scheduler.start()
     badge_sync.stop.clear()
-    sync_thread = threading.Thread(target=badge_sync.run, name='badge-sync', daemon=True)
+    sync_thread = threading.Thread(target=copy_context().run, args=(badge_sync.run,), name='badge-sync', daemon=True)
     sync_thread.start()
     delivery.start()
     alerts=asyncio.create_task(duty_clock(app))
@@ -143,30 +145,62 @@ async def lifespan(app):
         badge_sync.wake.set()
         await asyncio.to_thread(sync_thread.join)
         await asyncio.to_thread(delivery.close)
-        scheduler.stop()
         phones.stop()
 
 
-app = FastAPI(title='栖鉴 · 酒店智能巡检与服务分析', lifespan=lifespan)
-delivery = Delivery(connection, edit_record)
-app.include_router(wecom_api.router(delivery))
-app.include_router(patrol_router)
-app.include_router(collector_api.router)
-app.include_router(access.router)
-app.include_router(badge_archive.router(connection,edit_record))
+
+@asynccontextmanager
+async def lifespan(app):
+    tokens = collector_api.configured_tokens()
+    scheduler = Patrol(ROOT, submit_capture, submit_event=submit_event,
+                       frontdesk_capture=bool(tokens), collector_hotels=tokens.keys())
+    from local.vision_api import report_index
+    with report_index() as db:
+        recorded = {row[0] for row in db.execute("SELECT DISTINCT hotel FROM jobs")}
+    with scheduler.connection() as db:
+        recorded.update(row[0] for row in db.execute("SELECT hotel FROM cameras UNION SELECT hotel FROM attempts"))
+    hotels = workspaces.names(recorded.union(tokens, registered_hotels(ROOT)))
+    repair_gesture_times(scheduler)
+    app.state.collector_tokens = tokens
+    app.state.patrol = scheduler
+    async with AsyncExitStack() as stack:
+        scheduler.start()
+        stack.callback(scheduler.stop)
+        await stack.enter_async_context(business_workers(app))
+        app.state.hotels = hotels
+        try:
+            for hotel in hotels:
+                with workspaces.select(hotel):
+                    migrate_recordings()
+                    child = build_app(hotel)
+                    child.state.hotels = hotels
+                    child.state.collector_tokens = {hotel: tokens[hotel]} if hotel in tokens else {}
+                    child.state.patrol = scheduler
+                    await stack.enter_async_context(business_workers(child))
+                    app.state.workspaces[workspaces.key(hotel)] = child
+            yield
+        finally:
+            app.state.workspaces.clear()
+            app.state.hotels = []
+
+
+business = APIRouter()
+business.include_router(patrol_router)
+business.include_router(collector_api.router)
+business.include_router(access.router)
+business.include_router(badge_archive.router(connection,edit_record))
 from local.phone_insights import router as phone_insights_router
 from local.phone_reports import router as phone_reports_router
 from local.phone_desk import router as desk_router, duty_clock
-app.include_router(desk_router)
-app.include_router(phone_insights_router)
-app.include_router(phone_reports_router)
-app.include_router(phone_router)
+business.include_router(desk_router)
+business.include_router(phone_insights_router)
+business.include_router(phone_reports_router)
+business.include_router(phone_router)
 
-@app.get('/api/ping')
+@business.get('/api/ping')
 def ping():
     return {'service': 'hotel-voice', 'ok': True}
 
-@app.middleware('http')
 async def local_boundary(request: Request, call_next):
     # This ASGI scope value is set only by the authenticated agent dispatcher.
     if "hotel.agent_actor" in request.scope and request.url.path not in collector_api.ENDPOINTS:
@@ -196,25 +230,30 @@ async def local_boundary(request: Request, call_next):
             return JSONResponse({'detail':'拒绝跨站请求'},status_code=403)
         if not secrets.compare_digest(request.headers.get('x-local-token',''), TOKEN):
             return JSONResponse({'detail':'页面已过期，请刷新'},status_code=403)
-    response = await call_next(request)
+    legacy = request.app.state.hotel is None and bool(request.app.state.hotels) and not collector_request
+    scope_token = workspaces.legacy_camera.set(legacy)
+    try:
+        response = await call_next(request)
+    finally:
+        workspaces.legacy_camera.reset(scope_token)
     response.headers['X-Content-Type-Options'] = 'nosniff'
     response.headers['Referrer-Policy'] = 'no-referrer'
     if request.url.path.startswith('/api/'):
         response.headers['Cache-Control'] = 'no-store'
     return response
 
-@app.get('/api/status')
+@business.get('/api/status')
 def status():
     return {**model_status(), 'token': 'session' if access.STORE else TOKEN}
 
-@app.get('/api/overview')
+@business.get('/api/overview')
 def overview(request:Request):
     from local.vision_api import report_index
     user=access.identity(request)
     stats={}
     if user['role'] in access.QUALITY:
         with report_index() as db:
-            stats['camera']=db.execute("SELECT count(*) FROM jobs WHERE review='待整改'").fetchone()[0]
+            stats['camera']=db.execute("SELECT count(*) FROM jobs WHERE review='待整改' AND (? IS NULL OR hotel=?)", (workspaces.camera_scope(),)*2).fetchone()[0]
         stats['badge']=sum(r['status']=='done' and not r.get('reviewed') for r in all_records())
     with database() as db:
         if user['role'] in access.PHONE:
@@ -225,14 +264,14 @@ def overview(request:Request):
             stats['overdue']=db.execute("SELECT count(*) FROM orders o JOIN items i ON i.id=o.item JOIN calls c ON c.id=i.call_id WHERE o.state!='已关闭' AND o.due<? AND c.test=0"+clause,(time.time(),*args)).fetchone()[0]
     return stats
 
-@app.get('/api/reports')
+@business.get('/api/reports')
 def reports(request:Request):
     from local.vision_api import report_index
     role=access.identity(request)['role']
     report={}
     if role in access.QUALITY:
         with report_index() as db:
-            report['摄像头巡检']={k:v for k,v in db.execute("SELECT review,count(*) FROM jobs GROUP BY review")}
+            report['摄像头巡检']={k:v for k,v in db.execute("SELECT review,count(*) FROM jobs WHERE (? IS NULL OR hotel=?) GROUP BY review", (workspaces.camera_scope(),)*2)}
         with connection() as db:
             report['胸牌语音']={k:v for k,v in db.execute(
                 "SELECT CASE json_extract(data,'$.source') WHEN '胸牌' THEN '胸牌归档' WHEN '挂牌' THEN '挂牌归档' ELSE '历史导入' END,count(*) FROM records GROUP BY 1")}
@@ -242,11 +281,11 @@ def reports(request:Request):
             report['电话工单']={k:v for k,v in db.execute('SELECT o.state,count(*) FROM orders o JOIN items i ON i.id=o.item JOIN calls c ON c.id=i.call_id WHERE c.test=0 GROUP BY o.state')}
     return report
 
-@app.get('/api/records')
+@business.get('/api/records')
 def list_records():
     return all_records()
 
-@app.get('/api/badge/record-index')
+@business.get('/api/badge/record-index')
 def badge_record_index(offset: int = Query(0, ge=0), limit: int = Query(20, ge=1, le=100)):
     with connection() as db:
         rows = db.execute("""SELECT id, data->>'$.filename' AS filename, data->>'$.status' AS status,
@@ -254,18 +293,18 @@ def badge_record_index(offset: int = Query(0, ge=0), limit: int = Query(20, ge=1
             data->>'$.test' AS test FROM records ORDER BY rowid DESC LIMIT ? OFFSET ?""", (limit + 1, offset)).fetchall()
     return dict(records=[dict(r) for r in rows[:limit]], nextOffset=offset + limit if len(rows) > limit else None)
 
-@app.get('/api/records/{id}')
+@business.get('/api/records/{id}')
 def get_record(id: str):
     return record(id)
 
-@app.get('/api/records/{id}/export')
+@business.get('/api/records/{id}/export')
 def export_record(id:str):
     item = record(id)
     if (item.get('report') or {}).get('reportVersion', 1) >= 3:
-        return {k:item[k] for k in ('id','filename','source','duration','test','reviewed','report') if k in item}
+        return {k:item[k] for k in ('id','hotel','filename','source','duration','test','reviewed','report') if k in item}
     return item
 
-@app.post('/api/upload')
+@business.post('/api/upload')
 async def upload(file: UploadFile = File(...), employee: str = Form(''), scene: str = Form('自动识别'), note: str = Form(''), language: str = Form('zh'), diarization: bool | None = Form(None), speakerCount: int = Form(2), badge: str = Form(''), recordedAt: str = Form(''), source: str = Form('历史导入'), test: bool = Form(False), position: str = Form('')):
     item = await run_in_threadpool(store_recording, iter(lambda: file.file.read(1024 * 1024), b''),
                                    file.filename or '', employee, scene, note, language, diarization,
@@ -293,7 +332,7 @@ def store_recording(chunks, filename, employee, scene, note, language, diarizati
         except ValueError:
             raise HTTPException(400,'录制时间无效')
     id = uuid.uuid4().hex
-    path = AUDIO / (id + extension)
+    path = workspaces.data_path(AUDIO) / (id + extension)
     size = 0
     try:
         with path.open('wb') as out:
@@ -317,7 +356,7 @@ def store_recording(chunks, filename, employee, scene, note, language, diarizati
         path.unlink(missing_ok=True)
         raise HTTPException(400, '无法读取音频，请检查文件是否损坏')
     item = {'id': id, 'filename': Path(filename).name, 'extension': extension, 'size': size, 'duration': duration, 'employee': employee.strip()[:80] or '未指定员工', 'sceneHint': scene, 'note': note[:1500], 'createdAt': datetime.now(timezone.utc).isoformat(), 'status': 'uploaded', 'progress': 0, 'segments': [], 'report': None, 'reviewed': False, 'language':language, 'diarization':diarization,'speakerCount':speakerCount,'asrRevision':3}
-    item.update(position='前台' if position == '前台' else '', source=source if source in ('胸牌','挂牌') else '历史导入', test=bool(test), autoAnalyze=True, badge=badge.strip()[:80], recordedAt=recordedAt[:40])
+    item.update(hotel=workspaces.current.get() or '', position='前台' if position == '前台' else '', source=source if source in ('胸牌','挂牌') else '历史导入', test=bool(test), autoAnalyze=True, badge=badge.strip()[:80], recordedAt=recordedAt[:40])
     try:
         with connection() as db:
             db.execute('BEGIN IMMEDIATE')
@@ -371,16 +410,14 @@ def queue_badge_analysis():
                 raise
 
 
-badge_sync = BadgeSync(connection, ingest_badge, queue_badge_analysis)
-app.include_router(badge_sync.router())
-app.include_router(badge_sync.directory.router())
+
 
 
 class Review(BaseModel):
     reviewed: bool
     note: str | None = Field(default=None,max_length=1500)
 
-@app.patch('/api/records/{id}/review')
+@business.patch('/api/records/{id}/review')
 def review(id: str, body: Review):
     with edit_record(id) as (_,item):
         if item['status'] != 'done':
@@ -393,7 +430,7 @@ def review(id: str, body: Review):
 class TaskUpdate(BaseModel):
     done: bool
 
-@app.patch('/api/records/{id}/tasks/{index}')
+@business.patch('/api/records/{id}/tasks/{index}')
 def task_update(id: str, index: int, body: TaskUpdate):
     with edit_record(id) as (_,item):
         tasks = (item.get('report') or {}).get('todos', [])
@@ -405,7 +442,7 @@ def task_update(id: str, index: int, body: TaskUpdate):
 class SpeakerLabel(BaseModel):
     name: str = Field(min_length=1,max_length=40)
 
-@app.patch('/api/records/{id}/speakers/{speaker_id}')
+@business.patch('/api/records/{id}/speakers/{speaker_id}')
 def speaker_label(id: str, speaker_id: str, body: SpeakerLabel):
     with edit_record(id) as (_,item):
         if item['status'] not in ('done','error'):
@@ -428,7 +465,7 @@ class RetrySpeech(BaseModel):
     diarization: bool = True
     speakerCount: int = Field(default=2,ge=0,le=8)
 
-@app.post('/api/records/{id}/retranscribe')
+@business.post('/api/records/{id}/retranscribe')
 def retranscribe(id: str, body: RetrySpeech):
     item=record(id)
     if item['status'] in ('queued','diarizing','transcribing','analyzing'):
@@ -439,11 +476,11 @@ def retranscribe(id: str, body: RetrySpeech):
         raise HTTPException(503,'本地声纹模型尚未就绪')
     if sum(r['status'] in ('queued','diarizing','transcribing','analyzing') for r in all_records())>=5:
         raise HTTPException(429,'队列已满，请稍后重试')
-    child={k:v for k,v in item.items() if k in ('extension','size','duration','employee','sceneHint','note','source','badge','recordedAt','test','wasMarkedTest','employeeSource','deviceId','position')}
+    child={k:v for k,v in item.items() if k in ('hotel','extension','size','duration','employee','sceneHint','note','source','badge','recordedAt','test','wasMarkedTest','employeeSource','deviceId','position')}
     child.update(id=uuid.uuid4().hex,filename=Path(item['filename']).stem+('-双人对话复核' if body.speakerCount==2 else '-对话复核')+item['extension'],sourceId=id,createdAt=datetime.now(timezone.utc).isoformat(),status='queued',progress=0,segments=[],report=None,reviewed=False,language=body.language,diarization=body.diarization,speakerCount=body.speakerCount,asrRevision=3)
-    shutil.copyfile(AUDIO/(id+item['extension']),AUDIO/(child['id']+child['extension']))
+    shutil.copyfile(workspaces.data_path(AUDIO)/(id+item['extension']),workspaces.data_path(AUDIO)/(child['id']+child['extension']))
     save(child)
-    POOL.submit(process,child['id'])
+    POOL.submit(copy_context().run, process,child['id'])
     return child
 
 class RecordingMetadata(BaseModel):
@@ -452,7 +489,7 @@ class RecordingMetadata(BaseModel):
     note: str = Field(max_length=1500)
 
 
-@app.patch('/api/records/{id}/metadata')
+@business.patch('/api/records/{id}/metadata')
 def update_metadata(id: str, body: RecordingMetadata):
     name = body.filename.strip()
     if not name or Path(name).name != name or any(ord(c) < 32 or c in '/\\' for c in name):
@@ -466,7 +503,7 @@ def update_metadata(id: str, body: RecordingMetadata):
     return item
 
 
-@app.delete('/api/records/{id}')
+@business.delete('/api/records/{id}')
 def remove(id: str):
     with connection() as db:
         db.execute('BEGIN IMMEDIATE')
@@ -478,15 +515,15 @@ def remove(id: str):
             raise HTTPException(409, '请等待分析结束后删除')
         db.execute('DELETE FROM records WHERE id=?', (id,))
     # Keep the vendor file receipt so the next poll cannot reimport a deleted recording.
-    for path in (AUDIO / (id + item['extension']), AUDIO / (id + '.play.wav')):
+    for path in (workspaces.data_path(AUDIO) / (id + item['extension']), workspaces.data_path(AUDIO) / (id + '.play.wav')):
         path.unlink(missing_ok=True)
     return {'ok': True}
 
-@app.get('/api/records/{id}/audio')
+@business.get('/api/records/{id}/audio')
 def audio(id: str):
     item = record(id)
-    preview = AUDIO / (id + '.play.wav')
-    path = preview if preview.exists() else AUDIO / (id + item['extension'])
+    preview = workspaces.data_path(AUDIO) / (id + '.play.wav')
+    path = preview if preview.exists() else workspaces.data_path(AUDIO) / (id + item['extension'])
     if not path.is_file():
         raise HTTPException(404,'本机录音文件不存在')
     return FileResponse(path)
@@ -494,11 +531,11 @@ def audio(id: str):
 def transcribe(id):
     global ASR
     item = record(id)
-    values = decode(AUDIO / (id + item['extension']))
+    values = decode(workspaces.data_path(AUDIO) / (id + item['extension']))
     duration = len(values) / SAMPLE_RATE
     # Browser-compatible playback; raw audio is preserved separately.
     import wave
-    with wave.open(str(AUDIO / (id + '.play.wav')), 'wb') as out:
+    with wave.open(str(workspaces.data_path(AUDIO) / (id + '.play.wav')), 'wb') as out:
         out.setnchannels(1)
         out.setsampwidth(2)
         out.setframerate(SAMPLE_RATE)
@@ -559,7 +596,7 @@ def ensure_queue_space(db):
         raise HTTPException(429, '队列已满，请等待已有任务完成')
 
 
-@app.post('/api/records/{id}/deepseek-copy')
+@business.post('/api/records/{id}/deepseek-copy')
 def deepseek_copy(id: str):
     child_id = uuid.uuid4().hex
     files = []
@@ -571,7 +608,7 @@ def deepseek_copy(id: str):
             if prior:
                 return json.loads(prior[0])
             ensure_queue_space(db)
-            child = {k: original[k] for k in ('extension','size','duration','employee','sceneHint','note',
+            child = {k: original[k] for k in ('hotel','extension','size','duration','employee','sceneHint','note',
                      'source','badge','recordedAt','test','wasMarkedTest','employeeSource','deviceId','position','language','diarization','speakerCount',
                      'asrRevision','segments','speakers','speakerTurns','quality') if k in original}
             title = original['filename']
@@ -582,10 +619,10 @@ def deepseek_copy(id: str):
             child.update(id=child_id, sourceId=id, deepseekSource=id, deepseekVersion=REPORT_VERSION, filename=f'{title} · DeepSeek 分析 v{REPORT_VERSION}',
                          createdAt=datetime.now(timezone.utc).isoformat(), status='queued', progress=0, report=None, reviewed=False)
             for suffix in (original['extension'], '.play.wav'):
-                source = AUDIO / (id + suffix)
+                source = workspaces.data_path(AUDIO) / (id + suffix)
                 if suffix == '.play.wav' and not source.exists():
                     continue
-                target = AUDIO / (child_id + suffix)
+                target = workspaces.data_path(AUDIO) / (child_id + suffix)
                 files.append(target)
                 shutil.copyfile(source, target)
             db.execute('INSERT INTO records VALUES(?,?)', (child_id, json.dumps(child, ensure_ascii=False)))
@@ -593,7 +630,7 @@ def deepseek_copy(id: str):
         for target in files:
             target.unlink(missing_ok=True)
         raise
-    POOL.submit(process, child_id)
+    POOL.submit(copy_context().run, process, child_id)
     return child
 
 
@@ -605,7 +642,7 @@ def empty_report_can_retry(item):
             and report.get('reportVersion', 1) < REPORT_VERSION)
 
 
-@app.post('/api/records/{id}/analyze')
+@business.post('/api/records/{id}/analyze')
 def analyze(id: str):
     item = record(id)
     if item['status'] in ('queued', 'diarizing', 'transcribing', 'analyzing'):
@@ -622,14 +659,33 @@ def analyze(id: str):
         if latest['status'] not in ('error', 'uploaded') and not empty_report_can_retry(latest):
             raise HTTPException(409, '录音状态已变更，请刷新重试')
         latest.update(status='queued', progress=0, error=None, detectedScenes=[], report=None)
-    POOL.submit(process, id)
+    POOL.submit(copy_context().run, process, id)
     return record(id)
 
 from local.vision_api import router as vision_router
-app.include_router(vision_router)
+business.include_router(vision_router)
 
 from local.agent_api import router as agent_router
-app.include_router(agent_router)
+business.include_router(agent_router)
 
-if FRONTEND.exists():
-    app.mount('/', StaticFiles(directory=FRONTEND, html=True), name='frontend')
+def build_app(hotel=None):
+    instance = FastAPI(title='栖鉴 · 酒店智能巡检与服务分析', lifespan=lifespan if hotel is None else None)
+    instance.state.hotel = hotel
+    instance.state.hotels = []
+    sync = BadgeSync(connection, ingest_badge, queue_badge_analysis)
+    instance.state.badge_sync = sync
+    instance.state.delivery = Delivery(connection, edit_record)
+    instance.middleware('http')(local_boundary)
+    instance.include_router(business)
+    instance.include_router(sync.router())
+    instance.include_router(sync.directory.router())
+    instance.include_router(wecom_api.router(instance.state.delivery))
+    if FRONTEND.exists():
+        instance.mount('/', StaticFiles(directory=FRONTEND, html=True), name='frontend')
+    return instance
+
+
+app = build_app()
+badge_sync = app.state.badge_sync
+app.state.workspaces = {}
+app.add_middleware(workspaces.WorkspaceRoutes, hotels=app.state.workspaces)

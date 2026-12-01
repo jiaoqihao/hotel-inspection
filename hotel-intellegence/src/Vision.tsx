@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ChevronRight, ClipboardList, FileImage, Plus, Upload, Video } from 'lucide-react';
 import { EmptyState, WorkHeading, StateTag } from './Workspace';
+import {useHotel} from './Store';
 import HotelFilter from './HotelFilter';
 import UniformStyles from './UniformStyles';
 
@@ -29,6 +30,7 @@ function exportReport(report: Report) {
 }
 
 export default function Vision({token,pending,setPending,canExport=true}: {token: string;pending:boolean;setPending:(value:boolean)=>void;canExport?:boolean}) {
+  const workspace = useHotel();
   const [creating, setCreating] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const [setup, setSetup] = useState<Setup | null>(null);
@@ -137,7 +139,7 @@ export default function Vision({token,pending,setPending,canExport=true}: {token
     {(creating || id) && <button className="work-back" onClick={()=>select('')}><ArrowLeft size={16}/>返回巡检记录</button>}
     <WorkHeading title={creating ? '新建巡检' : id ? '巡检报告' : '巡检记录'}
       description={creating ? '选择现场素材与检查项，在本机分析。' : id ? undefined : '查看点位自动巡检和手动上传的报告，跟进证据与整改。'}>
-      {!creating && !id && <button className="primary" onClick={()=>{setError('');setUploadHotel(hotelFilter||'');setCreating(true);}}><Plus size={16}/>新建巡检</button>}
+      {!creating && !id && <button className="primary" onClick={()=>{setError('');setUploadHotel(workspace || hotelFilter || '');setCreating(true);}}><Plus size={16}/>新建巡检</button>}
     </WorkHeading>
     {(error || refreshError) && <p role="alert" className="work-notice">{error || refreshError}</p>}
     {creating && <section className="work-card vision-card vision-compose">
@@ -148,7 +150,7 @@ export default function Vision({token,pending,setPending,canExport=true}: {token
         <small>{file ? '点击更换素材' : '单文件最多 300 MB，视频最长 30 分钟'}</small>
       </button>
       <h2>检查设置</h2>
-      <label>所属酒店<input list="inspection-hotels" maxLength={80} value={uploadHotel} onChange={e=>setUploadHotel(e.target.value)} placeholder="选择或输入酒店名称"/></label>
+      <label>所属酒店<input readOnly={Boolean(workspace)} list="inspection-hotels" maxLength={80} value={uploadHotel} onChange={e=>setUploadHotel(e.target.value)} placeholder="选择或输入酒店名称"/></label>
       <datalist id="inspection-hotels">{hotels.filter(Boolean).map(h=><option key={h} value={h}/>)}</datalist>
       <div className="vision-fields"><label>巡检场景<select value={scene} onChange={e=>{setScene(e.target.value); setChecks(null);}}>{Object.keys(setup?.profiles || {'公区卫生':[]}).map(s=><option key={s}>{s}</option>)}</select></label>
       <label>视频采样间隔（秒）<input type="number" min="1" max="120" value={interval} onChange={e=>setIntervalValue(Number(e.target.value))}/></label></div>
@@ -186,7 +188,7 @@ export default function Vision({token,pending,setPending,canExport=true}: {token
         {group.findings.map(f=><div className="finding" key={f.name}><strong>{f.name}</strong> <span className={'tag '+(f.status==='发现异常'?'amber':f.status==='未见异常'?'green':'neutral')}>{f.status}</span> {f.level}<p>{f.detail}</p></div>)}</details>)}
       {report.state==='已完成' && <div><label>复核与整改记录<textarea placeholder={report.reviewNote || '填写复核意见或整改结果'} value={note} maxLength={1000} onChange={e=>setNote(e.target.value)}/></label>{report.reviewNote && <p>已记录：{report.reviewNote}</p>}<div className="vision-checks">{['已确认','已标误报','待整改','已复查'].map(state=><button className="secondary small" disabled={busy} key={state} onClick={()=>action(state)}>{state}</button>)}</div></div>}</section>}
     {!id && !creating && <section className="work-card vision-ledger">
-      <header className="work-card-head"><ClipboardList size={19}/><h2>巡检报告</h2><HotelFilter hotels={hotels} value={hotelFilter} onChange={h=>{setOffset(0);setHotelFilter(h);}}/>
+      <header className="work-card-head"><ClipboardList size={19}/><h2>巡检报告</h2>{!workspace && <HotelFilter hotels={hotels} value={hotelFilter} onChange={h=>{setOffset(0);setHotelFilter(h);}}/>}
         <div className="work-switch" aria-label="复核状态">{[false,true].map(value=><button key={String(value)} aria-pressed={pending===value}
           onClick={()=>{setOffset(0);setPending(value);}}>{value?'待整改':'全部记录'}</button>)}</div>
       </header>

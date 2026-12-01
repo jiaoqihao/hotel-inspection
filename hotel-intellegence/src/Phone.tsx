@@ -112,6 +112,7 @@ export default function Phone({
   const [health, setHealth] = useState<{
     configured: boolean;
     test_inbox?: string;
+    inbox?: string;
     last_simulated?: string;
     last_received?: string;
     issues?: string[];
@@ -451,6 +452,7 @@ export default function Phone({
               最近营业收件　{health?.last_received || "尚无"}　最近模拟收件　
               {health?.last_simulated || "尚无"}
             </p>
+            {health?.inbox && <p>营业录音接收目录　{health.inbox}</p>}
             {health?.test_inbox && <p>模拟录音接收目录　{health.test_inbox}</p>}
             {health?.issues?.map((x, i) => (
               <p key={i}>{x}</p>

@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, Field
+from local import workspaces
 from local.platform_db import database, migrate
 
 ORIGIN = os.environ.get("HOTEL_STORE_ORIGIN", "").rstrip("/")
@@ -67,6 +68,16 @@ def phone_permissions(role, row=None):
     return {k: bool(row[k]) if row else v for k, v in defaults.items()}
 
 
+def cookie_name():
+    hotel = workspaces.current.get()
+    return COOKIE_NAME + "_" + workspaces.key(hotel) if hotel else COOKIE_NAME
+
+
+def cookie_path():
+    hotel = workspaces.current.get()
+    return COOKIE_PATH.rstrip("/") + "/hotels/" + workspaces.key(hotel) + "/" if hotel else COOKIE_PATH
+
+
 def identity(request):
     if "hotel.agent_actor" in request.scope:
         return request.scope["hotel.agent_actor"]
@@ -78,7 +89,7 @@ def identity(request):
             "phone": phone_permissions("管理员"),
         }
     token = hashlib.sha256(
-        request.cookies.get(COOKIE_NAME, "").encode()
+        request.cookies.get(cookie_name(), "").encode()
     ).hexdigest()
     with database() as db:
         row = db.execute(
@@ -165,8 +176,18 @@ class Login(BaseModel):
 
 
 @router.get("")
-def session(request: Request):
-    return {"store": STORE, "user": identity(request)}
+def session(request: Request, report: str = ""):
+    hotel = workspaces.current.get()
+    user = identity(request)
+    destination = None
+    if hotel is None and user and user["role"] in QUALITY and len(report) == 32 and request.app.state.hotels:
+        from local.vision_api import report_index
+        with report_index() as db:
+            row = db.execute("SELECT hotel FROM jobs WHERE id=?", (report,)).fetchone()
+        if row and row[0] in request.app.state.hotels:
+            destination = workspaces.key(row[0])
+    return {"store": STORE, "user": user, "hotel": hotel, "reportHotel": destination,
+            "hotels": [{"name": name, "key": workspaces.key(name)} for name in getattr(request.app.state, "hotels", [])]}
 
 
 @router.post("/login")
@@ -189,9 +210,9 @@ def login(body: Login, response: Response):
             ),
         )
     response.set_cookie(
-        COOKIE_NAME,
+        cookie_name(),
         token,
-        path=COOKIE_PATH,
+        path=cookie_path(),
         httponly=True,
         secure=True,
         samesite="strict",
@@ -202,11 +223,11 @@ def login(body: Login, response: Response):
 
 @router.post("/logout")
 def logout(request: Request, response: Response):
-    key = hashlib.sha256(request.cookies.get(COOKIE_NAME, "").encode()).hexdigest()
+    key = hashlib.sha256(request.cookies.get(cookie_name(), "").encode()).hexdigest()
     with database() as db:
         db.execute("DELETE FROM sessions WHERE token=?", (key,))
     response.delete_cookie(
-        COOKIE_NAME, path=COOKIE_PATH, secure=True, httponly=True, samesite="strict"
+        cookie_name(), path=cookie_path(), secure=True, httponly=True, samesite="strict"
     )
     return {"ok": True}
 
@@ -220,7 +241,15 @@ if __name__ == "__main__":
         parser.add_argument(
             "--phone-" + flag, action=argparse.BooleanOptionalAction, default=None
         )
+    parser.add_argument("--hotel", help="在指定酒店创建或重设账号")
     args = parser.parse_args()
+    if args.hotel:
+        from local.collector_api import configured_tokens
+        from local.platform_db import ROOT, registered_hotels
+        if args.hotel not in workspaces.names(registered_hotels(ROOT).union(configured_tokens())):
+            parser.error("未登记的酒店，请核对工作台配置")
+        workspaces.current.set(args.hotel)
+        workspaces.directory(ROOT, args.hotel).mkdir(parents=True, exist_ok=True)
     migrate()
     defaults = phone_permissions(args.role)
     grants = [

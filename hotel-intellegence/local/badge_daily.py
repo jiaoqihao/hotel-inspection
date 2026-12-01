@@ -6,6 +6,7 @@ import re
 
 import requests
 from local import badge_scripts as scripts
+from local.workspaces import current
 from local.badge_privacy import PRIVATE, PRIVATE_NUMBER, redact_locally, retained_parts
 
 
@@ -96,6 +97,7 @@ def report(db, day):
                         events.append(row)
     return dict(
         day=day,
+        hotel=current.get() or "",
         count=len(items),
         done=counts["done"],
         failed=counts["error"],
@@ -111,7 +113,8 @@ def report(db, day):
 def outbound(snapshot, revision):
     # Compile an allowlisted projection. Local evidence, filenames, IDs and raw audio stay local.
     day = snapshot["day"]
-    heading = f"栖鉴 · 录音日报 {day}" + (f"（更新版 {revision}）" if revision > 1 else "")
+    hotel = snapshot.get("hotel") or current.get()
+    heading = (hotel + " · " if hotel else "") + f"栖鉴 · 录音日报 {day}" + (f"（更新版 {revision}）" if revision > 1 else "")
     lines = [
         f"正式录音 {snapshot['count']} 段，已分析 {snapshot['done']}，待分析 {snapshot['pending']}，失败 {snapshot['failed']}。"
     ]
@@ -159,17 +162,18 @@ def outbound(snapshot, revision):
     if not snapshot["tasks"]:
         lines.append("已分析录音中暂无未完成待办。")
     # Text messages have a 2048-byte UTF-8 budget. Reserve space for heading and part numbers.
+    budget = min(1850, 2048 - len(heading.encode()) - 32)
     bodies, body = [], ""
     for line in lines:
-        while len(line.encode()) > 1850:
+        while len(line.encode()) > budget:
             # One task can contain both a long description and a long deadline.
             if body:
                 bodies.append(body)
                 body = ""
-            piece = line.encode()[:1850].decode(errors="ignore")
+            piece = line.encode()[:budget].decode(errors="ignore")
             bodies.append(piece)
             line = line[len(piece) :]
-        if body and len((body + "\n" + line).encode()) > 1850:
+        if body and len((body + "\n" + line).encode()) > budget:
             bodies.append(body)
             body = ""
         body = (body + "\n" + line).strip("\n")

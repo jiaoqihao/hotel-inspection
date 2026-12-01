@@ -4,6 +4,7 @@ from datetime import datetime, timedelta
 import json
 import logging
 import re
+from contextvars import copy_context
 import threading
 import time
 
@@ -65,7 +66,7 @@ class Delivery:
                 "UPDATE badge_wecom_runs SET state='回执未知',info='服务中断，请核对群内消息' WHERE state='发送中'"
             )
         self.stop.clear()
-        self.thread = threading.Thread(target=self.run, name="badge-wecom", daemon=True)
+        self.thread = threading.Thread(target=copy_context().run, args=(self.run,), name="badge-wecom", daemon=True)
         self.thread.start()
 
     def close(self):

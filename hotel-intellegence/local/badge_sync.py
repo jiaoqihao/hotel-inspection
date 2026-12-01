@@ -7,6 +7,7 @@ import threading
 import time
 from urllib.parse import urlsplit
 
+from contextvars import copy_context
 from concurrent.futures import ThreadPoolExecutor
 import requests
 from fastapi import APIRouter, HTTPException
@@ -209,7 +210,8 @@ class BadgeSync:
             return f'{device["number"]}：{message}' if message else ''
 
         with ThreadPoolExecutor(max_workers=min(4, len(devices))) as pool:
-            errors.extend(message for message in pool.map(poll_device, devices) if message)
+            tasks = [pool.submit(copy_context().run, poll_device, device) for device in devices]
+            errors.extend(message for task in tasks if (message := task.result()))
         self.error = '；'.join(errors)
 
     def sync_device(self, config, device, token):
@@ -324,8 +326,12 @@ def show_local_credentials():
     from tkinter import messagebox, ttk
 
     directory = Path(os.environ.get('HOTEL_VOICE_DATA', Path(os.environ['LOCALAPPDATA']) / 'HotelVoice'))
+    hotel = os.environ.get("HOTEL_WORKSPACE")
+    if hotel:
+        from local.workspaces import directory as hotel_directory
+        directory = hotel_directory(directory, hotel)
     window = tk.Tk()
-    window.title('栖鉴 · 悦航益接口凭据')
+    window.title((hotel + ' · ' if hotel else '') + '栖鉴 · 悦航益接口凭据')
     window.resizable(False, False)
     try:
         with sqlite3.connect((directory / 'records.sqlite3').as_uri() + '?mode=ro', uri=True) as db:

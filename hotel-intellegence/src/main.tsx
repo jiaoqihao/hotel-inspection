@@ -9,7 +9,7 @@ import { createRoot } from 'react-dom/client';
 import './style.css';
 import './platform.css';
 import Phone from './Phone';
-import {Overview, Store, type User, request} from './Store';
+import {Overview, Store, type User, request, HotelSelector} from './Store';
 import Vision from './Vision';
 import Patrol from './Patrol';
 import './workspace.css';
@@ -258,7 +258,7 @@ function App({user,store}:{user:User;store:boolean}){
   const hasMoreActions=(supervise&&!!selected?.report)||(canManageAudio&&(supervise||health?.diarization));
   return <div className="app-shell">
     <aside className="sidebar"><div className="brand"><span className="brand-mark inn-mark" aria-hidden="true"><i/><i/><i/></span><div><strong>栖鉴</strong><small>酒店智能巡检与服务分析</small></div></div><nav>{navs.filter(n=>!(['vision','badge'].includes(n.id)&&!quality)&&!(n.id==='phone'&&!phone)&&!(n.id==='settings'&&!supervise)).map(n=><button key={n.id} aria-current={activeModule===n.id?'page':undefined} className={activeModule===n.id?'nav-item active':'nav-item'} onClick={()=>{setPendingBadge(false);setCameraFilter(false);setPage(n.id)}}><Icon name={n.icon}/>{n.name}</button>)}</nav><div className="sidebar-bottom"><p>{user.name} · {user.role}</p>{store&&<button onClick={async()=>{await request('api/session/logout',{method:'POST'});location.reload()}}>退出登录</button>}</div></aside>
-    <div className="main-shell"><header className="topbar"><div className="breadcrumb">酒店质检 <span>/</span> <strong>{[...navs,{id:'import',name:'导入录音'},{id:'customers',name:'客户档案'},{id:'records',name:'挂牌与胸牌录音档案'},{id:'wecom',name:'企微连接'},{id:'standards',name:'服务标准'},{id:'tasks',name:'改进待办'},{id:'patrol',name:'摄像头巡检'},{id:'duty',name:'电话值班'},{id:'phone-report',name:'电话运营分析'},{id:'pending',name:'待确认电话事项'},{id:'overdue',name:'超时工单'}].find(n=>n.id===page)?.name}</strong></div><div className="top-right"><span className={`connection ${connected?'':'offline'}`}><i/>{connected?'本地服务已连接':'正在连接本地服务'}</span><span className="top-divider"/><span className="today">{new Date().toLocaleDateString('zh-CN',{month:'long',day:'numeric',weekday:'long'})}</span></div></header>
+    <div className="main-shell"><header className="topbar"><div className="breadcrumb">酒店质检 <span>/</span> <strong>{[...navs,{id:'import',name:'导入录音'},{id:'customers',name:'客户档案'},{id:'records',name:'挂牌与胸牌录音档案'},{id:'wecom',name:'企微连接'},{id:'standards',name:'服务标准'},{id:'tasks',name:'改进待办'},{id:'patrol',name:'摄像头巡检'},{id:'duty',name:'电话值班'},{id:'phone-report',name:'电话运营分析'},{id:'pending',name:'待确认电话事项'},{id:'overdue',name:'超时工单'}].find(n=>n.id===page)?.name}</strong></div><div className="top-right"><HotelSelector/><span className={`connection ${connected?'':'offline'}`}><i/>{connected?'本地服务已连接':'正在连接本地服务'}</span><span className="top-divider"/><span className="today">{new Date().toLocaleDateString('zh-CN',{month:'long',day:'numeric',weekday:'long'})}</span></div></header>
     <main>
       {page==='ai'&&<Agent token={health?.token||''}/>}
       {(page==='dashboard'||page==='reports')&&<Overview quality={quality} phone={phone} phoneReport={phone&&!['部门员工','质检员'].includes(user.role)} report={page==='reports'} navigate={target=>{

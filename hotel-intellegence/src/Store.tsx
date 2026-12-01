@@ -1,6 +1,6 @@
 import { ArrowUpRight, ChevronRight, LockKeyhole, ClipboardList } from "lucide-react";
 import { workAreas, WorkHeading, EmptyState } from "./Workspace";
-import { useEffect, useState, type ReactNode, type FormEvent } from "react";
+import { createContext, useContext, useEffect, useState, type ReactNode, type FormEvent } from "react";
 
 export type User = { name: string; role: string; department: string; phone?:{quality:boolean;audio:boolean;numbers:boolean;export:boolean} };
 export async function request<T>(
@@ -15,20 +15,44 @@ export async function request<T>(
     );
   return data;
 }
+type Hotel = { name: string; key: string };
+type Session = { user: User | null; store: boolean; hotel: string | null; reportHotel?: string | null; hotels: Hotel[] };
+const HotelSession = createContext<Session | null>(null);
+export function useHotel() { return useContext(HotelSession)?.hotel || ''; }
+
+function hotelUrl(session: Session, key: string) {
+  const root = session.hotel ? '../../' : './';
+  return key ? root + 'hotels/' + key + '/' : root + '?legacy=1';
+}
+
+export function HotelSelector() {
+  const session = useContext(HotelSession);
+  if (!session?.hotels?.length) return null;
+  return <label className="workspace-hotel">当前酒店
+    <select aria-label="切换酒店" value={session.hotels.find(h => h.name === session.hotel)?.key || ''}
+      onChange={e => location.assign(hotelUrl(session, e.target.value))}>
+      <option value="">历史工作台</option>
+      {session.hotels.map(h => <option key={h.key} value={h.key}>{h.name}</option>)}
+    </select>
+  </label>;
+}
+
 export function Store({
   children,
 }: {
   children: (user: User, store: boolean) => ReactNode;
 }) {
-  const [state, setState] = useState<{
-    user: User | null;
-    store: boolean;
-  } | null>(null);
+  const [state, setState] = useState<Session | null>(null);
   const [message, setMessage] = useState("");
-  const refresh = () =>
-    request<{ user: User | null; store: boolean }>("api/session")
-      .then(setState)
+  const refresh = () => {
+    const report = location.hash.match(/^#vision\/([a-f0-9]{32})$/)?.[1];
+    return request<Session>("api/session" + (report ? "?report=" + report : ""))
+      .then(next => {
+        if (next.reportHotel) location.replace(hotelUrl(next, next.reportHotel) + location.hash);
+        else setState(next);
+      })
       .catch((e) => setMessage(e.message));
+  };
   useEffect(() => {
     void refresh();
   }, []);
@@ -47,12 +71,19 @@ export function Store({
       setMessage((err as Error).message);
     }
   }
-  if (state?.user) return <>{children(state.user, state.store)}</>;
+  if (state?.hotels?.length && !state.hotel && !location.hash && !new URLSearchParams(location.search).has('legacy')) {
+    return <main className="store-login"><section className="panel"><div className="login-body">
+      <WorkHeading title="选择酒店" description="进入酒店工作台，查看本店巡检、录音与电话工单。" />
+      <div className="hotel-directory">{state.hotels.map(h => <a className="secondary" key={h.key} href={hotelUrl(state,h.key)}>{h.name}</a>)}
+        <a className="text-button" href={hotelUrl(state,'')}>打开历史工作台</a></div>
+    </div></section></main>;
+  }
+  if (state?.user) return <HotelSession.Provider value={state}>{children(state.user, state.store)}</HotelSession.Provider>;
   return (
     <main className="store-login">
       <section className="panel">
         <div className="login-mast"><span className="brand-mark inn-mark" aria-hidden="true"><i/><i/><i/></span><strong>栖鉴</strong><span>酒店智能巡检与服务分析</span></div>
-        <div className="login-body"><WorkHeading title="门店登录" description="使用门店账号进入工作台。"/>
+        <div className="login-body">{state && <HotelSession.Provider value={state}><HotelSelector/></HotelSession.Provider>}<WorkHeading title={state?.hotel ? state.hotel + "登录" : "门店登录"} description="使用门店账号进入工作台。"/>
         {state ? (
           <form onSubmit={login}>
             <label>

@@ -8,6 +8,7 @@ import time
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response
+from local import workspaces
 from local.access import identity
 from local.phone_insights import mask_number
 from local.platform_db import database
@@ -213,19 +214,16 @@ def export(
         )
     stream = io.StringIO()
     writer = csv.writer(stream)
-    writer.writerow(["指标", "通话编号", "日期", "房间", "统计单位", "贡献值"])
+    hotel = workspaces.current.get()
+    hotel_column = ["酒店"] if hotel else []
+    writer.writerow(hotel_column + ["指标", "通话编号", "日期", "房间", "统计单位", "贡献值"])
     for row in rows:
-        cells = [metric, row["id"], row["date"], row["room"], row["unit"], row["value"]]
-        writer.writerow(
-            [
-                (
-                    "'" + str(v)
-                    if str(v).lstrip().startswith(("=", "+", "-", "@"))
-                    else mask_number(str(v)) if i == 3 else v
-                )
-                for i, v in enumerate(cells)
-            ]
-        )
+        room = str(row["room"])
+        room = room if room.lstrip().startswith(("=", "+", "-", "@")) else mask_number(room)
+        values = [metric, row["id"], row["date"], room, row["unit"], row["value"]]
+        if hotel:
+            values.insert(0, hotel)
+        writer.writerow(["'" + str(v) if str(v).lstrip().startswith(("=", "+", "-", "@")) else v for v in values])
     return Response(
         stream.getvalue().encode("utf-8-sig"),
         media_type="text/csv",

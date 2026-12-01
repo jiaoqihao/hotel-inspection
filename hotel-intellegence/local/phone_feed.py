@@ -205,5 +205,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="用独立通话明细对账")
     parser.add_argument("cdr")
     parser.add_argument("--test", action="store_true")
+    parser.add_argument("--hotel", help="对账使用的酒店")
     args = parser.parse_args()
+    if args.hotel:
+        from local import workspaces, platform_db
+        if not (workspaces.directory(platform_db.ROOT, args.hotel) / platform_db.DB.name).is_file():
+            parser.error("酒店业务库不存在")
+        workspaces.current.set(args.hotel)
     print(json.dumps(reconcile(args.cdr, test=args.test), ensure_ascii=False))

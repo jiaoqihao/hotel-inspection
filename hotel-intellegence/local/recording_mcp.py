@@ -3,6 +3,7 @@
 import asyncio
 from http.client import HTTPConnection
 import json
+import os
 from pathlib import Path
 from uuid import uuid4
 
@@ -11,9 +12,15 @@ from mcp.server.lowlevel import Server
 from mcp.server.stdio import stdio_server
 
 if __package__:
+    from .workspaces import key as workspace_key
     from .local_ports import APP_PORT, APP_URL
 else:
+    from workspaces import key as workspace_key
     from local_ports import APP_PORT, APP_URL
+
+HOTEL = os.environ.get("HOTEL_WORKSPACE")
+PREFIX = "/hotels/" + workspace_key(HOTEL) if HOTEL else ""
+WORKSPACE_URL = APP_URL + PREFIX
 
 LEGACY = {"hotel_overview", "list_recordings", "recording_module"}
 
@@ -29,7 +36,7 @@ def api(method, path, body=None):
     try:
         conn.request(
             method,
-            path,
+            PREFIX + path,
             json.dumps(body, ensure_ascii=False).encode() if body is not None else None,
             headers,
         )
@@ -112,7 +119,7 @@ def local_input(name):
             httpx.Client(trust_env=False, timeout=120) as client,
         ):
             response = client.post(
-                APP_URL + "/api/agent/uploads",
+                WORKSPACE_URL + "/api/agent/uploads",
                 files={"file": (Path(selected).name, f)},
                 headers={"X-Local-Token": api("GET", "/api/status")["token"]},
             )
@@ -147,16 +154,16 @@ async def call_tool(ctx, params):
             )
         if outcome.get("state") == "pending":
             outcome["confirmUrl"] = (
-                APP_URL + "/#ai/action/" + outcome["call"]
+                WORKSPACE_URL + "/#ai/action/" + outcome["call"]
             )
         for ref in outcome.get("evidence", []):
             if ref.get("url", "").startswith("api/agent/"):
-                ref["url"] = APP_URL + "/" + ref["url"]
+                ref["url"] = WORKSPACE_URL + "/" + ref["url"]
         if isinstance(outcome.get("data"), dict) and str(
             outcome["data"].get("resource", "")
         ).startswith("api/agent/"):
             outcome["data"]["resource"] = (
-                APP_URL + "/" + outcome["data"]["resource"]
+                WORKSPACE_URL + "/" + outcome["data"]["resource"]
             )
         content = (
             outcome["data"]

@@ -15,6 +15,8 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 from local.phone_audio import inspect_levels, quality, transcribe_channels
 from local.audio import decode, decode_blocks, SAMPLE_RATE
+from contextvars import copy_context
+from local import workspaces
 from local.platform_db import database, ROOT
 from local.access import PHONE, identity
 from local.phone_analysis import analyze, save_analysis
@@ -98,7 +100,7 @@ def ingest(
     if ext not in {".wav", ".mp3", ".ogg", ".m4a", ".aac", ".flac", ".mp4", ".webm"}:
         raise HTTPException(400, "请选择解压后的音频文件")
     key = uuid.uuid4().hex
-    path = MEDIA / (key + ext)
+    path = workspaces.data_path(MEDIA) / (key + ext)
     sha = hashlib.sha256()
     try:
         with path.open("xb") as dst:
@@ -206,7 +208,7 @@ def process_next():
     try:
         if not (models / "sensevoice/model.int8.onnx").is_file():
             raise ValueError("中文转写模型尚未安装，准备后可重试")
-        media = MEDIA / row["stored"]
+        media = workspaces.data_path(MEDIA) / row["stored"]
         automatic = row["source"] in ("交换机目录", "模拟交换机")
         # Voice identities from independent diarization runs cannot be joined safely.
         diarize = speakers_ready(models) and (
@@ -279,10 +281,12 @@ def process_next():
 
 class PhoneWorker:
     def __init__(self):
-        self.folder = os.environ.get("HOTEL_PHONE_INBOX") or str(ROOT / "phone-inbox")
-        if not os.environ.get("HOTEL_PHONE_INBOX"):
+        workspaces.data_path(MEDIA).mkdir(exist_ok=True)
+        self.external_inbox = os.environ.get("HOTEL_PHONE_INBOX") if not workspaces.current.get() else None
+        self.folder = self.external_inbox or str(workspaces.data_path(ROOT / "phone-inbox"))
+        if not self.external_inbox:
             Path(self.folder).mkdir(exist_ok=True)
-        self.test_folder = ROOT / "phone-test-inbox"
+        self.test_folder = workspaces.data_path(ROOT / "phone-test-inbox")
         if Path(self.folder).resolve() == self.test_folder.resolve():
             raise ValueError("营业接收目录和测试目录须分别配置")
         self.test_folder.mkdir(exist_ok=True)
@@ -290,7 +294,7 @@ class PhoneWorker:
         self.feed_error = ""
         self.stop_event = threading.Event()
         self.thread = threading.Thread(
-            target=self.run, daemon=True, name="phone-worker"
+            target=copy_context().run, args=(self.run,), daemon=True, name="phone-worker"
         )
 
     def start(self):
@@ -412,13 +416,14 @@ def health(request: Request):
     return {
         "reconciliation": latest,
         "issues": issues,
-        "source_configured": bool(os.environ.get("HOTEL_PHONE_INBOX")),
+        "source_configured": bool(getattr(worker, "external_inbox", None)),
         "last_simulated": simulated,
         "last_received": received,
         "test_inbox": (
             str(worker.test_folder) if identity(request)["role"] == "管理员" else ""
         ),
         "configured": bool(worker.folder),
+        "inbox": str(worker.folder) if identity(request)["role"] == "管理员" else "",
         "error": worker.feed_error,
         "rejected": rejected,
         "last": last[1],
@@ -485,7 +490,8 @@ def call(key: str, request: Request):
     if not identity(request)["phone"]["numbers"]:
         data = redact(data)
         data.pop("meta", None)
-        data.pop("external_id", None)
+        data["hotel"] = workspaces.current.get() or ""
+    data.pop("external_id", None)
     return data
 
 
@@ -497,6 +503,7 @@ def export_call(key: str, request: Request):
             "INSERT INTO phone_exports VALUES(?,?,?)",
             (identity(request)["name"], time.time(), "通话 " + key),
         )
+    data["hotel"] = workspaces.current.get() or ""
     data.pop("external_id", None)
     data.pop("meta", None)
     return JSONResponse(
@@ -509,9 +516,9 @@ def export_call(key: str, request: Request):
 def audio(key: str):
     with database() as db:
         row = db.execute("SELECT stored FROM calls WHERE id=?", (key,)).fetchone()
-    if not row or not (MEDIA / row[0]).is_file():
+    if not row or not (workspaces.data_path(MEDIA) / row[0]).is_file():
         raise HTTPException(404, "录音不存在")
-    return FileResponse(MEDIA / row[0])
+    return FileResponse(workspaces.data_path(MEDIA) / row[0])
 
 
 @router.post("/calls/{key}/retry")

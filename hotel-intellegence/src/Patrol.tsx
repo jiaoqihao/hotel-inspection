@@ -2,6 +2,7 @@ import {useEffect, useRef, useState} from 'react';
 import { Plus, Search, Video } from 'lucide-react';
 import { EmptyState, WorkHeading, StateTag } from './Workspace';
 import UniformStyles from './UniformStyles';
+import {useHotel} from './Store';
 import HotelFilter from './HotelFilter';
 
 type Camera = {id:string; hotel:string; name:string; scene:string; standard:string; tieStyle?:string; hairStyle?:string; gestureStatus?:string; gesture_job?:string; minutes:number; enabled:number;
@@ -11,10 +12,11 @@ const date = (t:number|null) => t ? new Date(t*1000).toLocaleString('zh-CN',
   {month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false}) : '—';
 
 export default function Patrol({token, openReport}:{token:string; openReport:(id:string)=>void}) {
+  const workspace = useHotel();
   const [data,setData] = useState<Overview|null>(null);
   const [edit,setEdit] = useState<string|null>(null);
   const [name,setName] = useState('');
-  const [hotel,setHotel] = useState('');
+  const [hotel,setHotel] = useState(workspace);
   const [hotelFilter,setHotelFilter] = useState<string|null>(null);
   const [url,setUrl] = useState('');
   const [sources,setSources] = useState('');
@@ -51,7 +53,7 @@ export default function Patrol({token, openReport}:{token:string; openReport:(id
     return ()=>{alive=false; clearTimeout(timer);};
   },[revision]);
   function reset(camera?:Camera){
-    setHotel(camera?.hotel ?? hotelFilter ?? '');
+    setHotel(camera?.hotel ?? hotelFilter ?? workspace);
     setEdit(camera?.id ?? null);setName(camera?.name ?? '');setUrl('');setSources('');
     setMinutes(camera?.minutes ?? 10);setScene(camera?.scene ?? '公区卫生');setStandard(camera?.standard ?? '');
     setTie(camera?.tieStyle ?? '');setHair(camera?.hairStyle ?? '');
@@ -116,7 +118,7 @@ export default function Patrol({token, openReport}:{token:string; openReport:(id
           }}>{value?'批量添加':'单个点位'}</button>)}</div>}
       </div>
       <fieldset className="patrol-inputs" disabled={busy}>
-        <label>所属酒店{assigned.length
+        <label>所属酒店{workspace ? <input value={workspace} readOnly/> : assigned.length
           ? <select value={hotel} required={!assigned.includes('')} onChange={e=>setHotel(e.target.value)}>
             {!assigned.includes('')&&<option value="">请选择酒店</option>}
             {assigned.map(h=><option key={h} value={h}>{h||'默认单店'}</option>)}</select>
@@ -138,7 +140,7 @@ export default function Patrol({token, openReport}:{token:string; openReport:(id
     </form>
     <section className="work-card vision-ledger"><header className="work-card-head">
       <h2>已配置点位</h2>{data && <small className="muted">{list.length} 个点位 · {list.filter(c=>c.enabled).length} 个已启用</small>}
-      <HotelFilter hotels={data?.hotels||[]} value={hotelFilter} onChange={setHotelFilter}/>
+      {!workspace && <HotelFilter hotels={data?.hotels||[]} value={hotelFilter} onChange={setHotelFilter}/>}
       <div className="search-input"><Search size={16}/><input aria-label="搜索点位" placeholder="搜索点位或场景" value={filter} onChange={e=>setFilter(e.target.value)}/></div></header>
     {selected.length?<div className="table-scroll"><table className="patrol-register"><thead><tr><th>点位 / 场景</th><th>计划</th><th>下次计划</th><th>最近巡检</th><th>操作</th></tr></thead>
     <tbody>{selected.map(c=><tr key={c.id}><td><strong>{c.name}</strong><small>{c.hotel||'未分配酒店'} · {c.scene} · 每 {c.minutes} 分钟</small></td><td><StateTag value={status(c)}/>{c.gestureStatus && <small>{c.gestureStatus}</small>}</td>
