@@ -27,6 +27,7 @@ from local.badge_sync import BadgeSync, SyncError
 from local import access, badge_archive, badge_scripts, wecom_api
 from local.wecom_delivery import Delivery
 from local.badge_analysis import MODEL, REPORT_VERSION, SCENES, analyze_segments
+from local.local_ports import LOCAL_ORIGINS
 from local.platform_db import migrate, database
 from local.phone import PhoneWorker, router as phone_router
 from local.speech import recognize_turns, speakers_ready
@@ -107,12 +108,15 @@ def model_status():
 
 
 from local.patrol import Patrol, router as patrol_router
+from local import collector_api
 from local.vision_api import repair_gesture_times, submit_capture, submit_event
 
 
 @asynccontextmanager
 async def lifespan(app):
-    scheduler = Patrol(ROOT, submit_capture, submit_event=submit_event)
+    app.state.collector_tokens = collector_api.configured_tokens()
+    scheduler = Patrol(ROOT, submit_capture, submit_event=submit_event,
+                       frontdesk_capture=bool(app.state.collector_tokens), collector_hotels=app.state.collector_tokens.keys())
     repair_gesture_times(scheduler)
     app.state.patrol = scheduler
     migrate()
@@ -147,6 +151,7 @@ app = FastAPI(title='栖鉴 · 酒店智能巡检与服务分析', lifespan=life
 delivery = Delivery(connection, edit_record)
 app.include_router(wecom_api.router(delivery))
 app.include_router(patrol_router)
+app.include_router(collector_api.router)
 app.include_router(access.router)
 app.include_router(badge_archive.router(connection,edit_record))
 from local.phone_insights import router as phone_insights_router
@@ -164,7 +169,7 @@ def ping():
 @app.middleware('http')
 async def local_boundary(request: Request, call_next):
     # This ASGI scope value is set only by the authenticated agent dispatcher.
-    if "hotel.agent_actor" in request.scope:
+    if "hotel.agent_actor" in request.scope and request.url.path not in collector_api.ENDPOINTS:
         return await call_next(request)
     # Reject cross-site writes and DNS-rebinding. API operations require a per-process token.
     path = request.url.path
@@ -173,6 +178,11 @@ async def local_boundary(request: Request, call_next):
     if access.STORE:
         if request.headers.get('host') != access.ORIGIN.split('://',1)[1]:
             return JSONResponse({'detail':'门店地址不匹配'},status_code=403)
+    elif request.url.hostname not in ('127.0.0.1','localhost','testserver'):
+        return JSONResponse({'detail':'仅允许本机访问'},status_code=403)
+    # Machine routes authenticate their bearer credential in a router dependency.
+    collector_request = path in collector_api.ENDPOINTS and request.method == 'POST'
+    if access.STORE and not collector_request:
         if writing and origin != access.ORIGIN:
             return JSONResponse({'detail':'请求来源无效'},status_code=403)
         if path.startswith('/api/') and path not in ('/api/session','/api/session/login','/api/ping'):
@@ -181,14 +191,11 @@ async def local_boundary(request: Request, call_next):
                 return JSONResponse({'detail':'请登录门店账号'},status_code=401)
             if not access.allowed(user,path,request.method):
                 return JSONResponse({'detail':'当前岗位无权操作'},status_code=403)
-    else:
-        if request.url.hostname not in ('127.0.0.1','localhost','testserver'):
-            return JSONResponse({'detail':'仅允许本机访问'},status_code=403)
-        if writing and path.startswith('/api/'):
-            if origin and origin not in ('http://127.0.0.1:8765','http://localhost:8765'):
-                return JSONResponse({'detail':'拒绝跨站请求'},status_code=403)
-            if not secrets.compare_digest(request.headers.get('x-local-token',''), TOKEN):
-                return JSONResponse({'detail':'页面已过期，请刷新'},status_code=403)
+    elif not collector_request and writing and path.startswith('/api/'):
+        if origin and origin not in LOCAL_ORIGINS:
+            return JSONResponse({'detail':'拒绝跨站请求'},status_code=403)
+        if not secrets.compare_digest(request.headers.get('x-local-token',''), TOKEN):
+            return JSONResponse({'detail':'页面已过期，请刷新'},status_code=403)
     response = await call_next(request)
     response.headers['X-Content-Type-Options'] = 'nosniff'
     response.headers['Referrer-Policy'] = 'no-referrer'

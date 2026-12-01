@@ -18,6 +18,8 @@ from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel, Field
 import requests
 
+from local.local_ports import VISION_PORT
+from local.patrol import valid_hotel
 from local.setup_vision import FILES, MODEL, PROJECTOR
 from local.frontdesk_pose import CHECK, GESTURE_VERSION, NO_EVENT, TURN_NO_EVENT, SCENE, pose_ready, scan
 from local.frontdesk_review import archived_lower_views, check_person, check_lower_body
@@ -48,7 +50,8 @@ def report_index():
 
 def index_report(report):
     with report_index() as db:
-        db.execute('INSERT OR REPLACE INTO jobs VALUES(?,?,?,?,?,?)', tuple(report[k] for k in SUMMARY))
+        db.execute('INSERT OR REPLACE INTO jobs(id,filename,created,scene,state,review,hotel) VALUES(?,?,?,?,?,?,?)',
+                   (*[report[k] for k in SUMMARY], report.get('hotel', '')))
 
 
 def find(job_id):
@@ -73,9 +76,18 @@ def read(folder):
         return json.loads((folder / 'report.json').read_text(encoding='utf-8'))
 
 
-with report_index() as db:
+def migrate_report_index(db):
+    db.execute('BEGIN IMMEDIATE')
     db.execute('CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY, filename, created, scene, state, review)')
     db.execute('CREATE INDEX IF NOT EXISTS jobs_created ON jobs(created DESC,id)')
+    if db.execute('PRAGMA user_version').fetchone()[0] < 1:
+        db.execute("ALTER TABLE jobs ADD COLUMN hotel TEXT NOT NULL DEFAULT ''")
+        db.execute("CREATE INDEX jobs_hotel_created ON jobs(hotel,created DESC,id)")
+        db.execute('PRAGMA user_version=1')
+
+
+with report_index() as db:
+    migrate_report_index(db)
     indexed = {r[0] for r in db.execute("SELECT id FROM jobs WHERE state NOT IN ('分析中','排队中','复测中')")}
 for existing in STORE.glob('*/report.json'):
     if existing.parent.name not in indexed:
@@ -107,7 +119,7 @@ def ensure_model():
     if not installed() or not exe.exists():
         raise ValueError('模型或运行库未就绪。请完成视觉模型安装。')
     args = [str(exe), '-m', str(WEIGHTS / MODEL), '--mmproj', str(WEIGHTS / PROJECTOR),
-            '--alias', 'hotel-vision', '--host', '127.0.0.1', '--port', '8767',
+            '--alias', 'hotel-vision', '--host', '127.0.0.1', '--port', str(VISION_PORT),
             *(['-ngl', '99', '--device', 'Vulkan0'] if os.name == 'nt'
               else ['-ngl', '0', '-t', '2', '--sleep-idle-seconds', '30']),
             '-c', '8192', '--parallel', '1',
@@ -271,7 +283,7 @@ def submit_event(camera, event):
         captured = datetime.fromtimestamp(event.stamp, timezone.utc)
         report = dict(id=job, model=MODEL_NAME, created=captured.isoformat(), kind='举手仪容检查',
                       filename=camera['name']+' · 举手仪容检查 '+captured.astimezone().strftime('%H:%M:%S'),
-                      scene=SCENE, checks=[CHECK], standard=camera['standard'], cameraId=camera['id'],
+                      scene=SCENE, checks=[CHECK], standard=camera['standard'], cameraId=camera['id'], hotel=camera.get('hotel',''),
                       tieStyle=camera['tieStyle'], hairStyle=camera['hairStyle'], gestureVersion=GESTURE_VERSION, gestureClockVersion=2,
                       captureEvent=store_event(folder, event, 'gesture-0', live=True),
                       state='排队中', error='', review='待复核', groups=[])
@@ -297,7 +309,7 @@ def submit_capture(camera, samples, captured, run_id):
                       scene=camera['scene'], checks=[name for name in PROFILES[camera['scene']]
                           if camera['scene'] != SCENE or name != CHECK], standard=camera['standard'],
                       interval=0.5, state='排队中', error='', review='待复核', groups=[],
-                      kind='定期抓拍', cameraId=camera['id'], captureFrames=frames)
+                      kind='定期抓拍', cameraId=camera['id'], hotel=camera.get('hotel',''), captureFrames=frames)
         save(folder, report)
         return run_id, POOL.submit(run, folder, report, False)
     except Exception:
@@ -309,16 +321,24 @@ def submit_capture(camera, samples, captured, run_id):
 
 @router.get('/status')
 def status():
-    return {'installed': installed(), 'model': MODEL_NAME, 'profiles': PROFILES, 'poseInstalled': pose_ready()}
+    with report_index() as db:
+        hotels = [r[0] for r in db.execute('SELECT DISTINCT hotel FROM jobs ORDER BY hotel')]
+    return {'installed': installed(), 'model': MODEL_NAME, 'profiles': PROFILES, 'poseInstalled': pose_ready(), 'hotels': hotels}
 
 
 @router.get('/jobs')
-def jobs(limit: int = -1, offset: int = 0, pending:bool=False):
+def jobs(limit: int = -1, offset: int = 0, pending:bool=False, hotel: str | None = None):
     with report_index() as db:
         db.row_factory = sqlite3.Row
-        where=" WHERE review='待整改'" if pending else ''
+        filters, parameters = [], []
+        if pending:
+            filters.append("review='待整改'")
+        if hotel is not None:
+            filters.append('hotel=?')
+            parameters.append(hotel)
+        where = ' WHERE ' + ' AND '.join(filters) if filters else ''
         rows = db.execute('SELECT * FROM jobs'+where+' ORDER BY created DESC,id LIMIT ? OFFSET ?',
-                          (limit, max(offset,0))).fetchall()
+                          (*parameters, limit, max(offset,0))).fetchall()
     return [dict(row) for row in rows]
 
 
@@ -349,7 +369,7 @@ def export(job_id: str):
                 '<style>body{font:16px/1.6 system-ui;max-width:850px;margin:32px auto;padding:0 20px}'
                 'img{max-width:100%;max-height:380px}figure{margin:10px 0}li{margin:8px 0}'
                 '@media print{figure,li{break-inside:avoid}}</style>',
-                f'<h1>{title}</h1><p>{escape(r["scene"])} · {escape(r["model"])} · {escape(r["created"])}</p>',
+                f'<h1>{title}</h1><p>{escape(r.get("hotel") or "未分配酒店")} · {escape(r["scene"])} · {escape(r["model"])} · {escape(r["created"])}</p>',
                 f'<p>复核状态：{escape(r["review"])}　{escape(r.get("reviewNote",""))}</p>',
                 f'<p>现场标准：{escape(r["standard"] or "默认")}</p>',
                 '<p>结论仅适用于以下采样画面。未采样的时段可能包含其他事件。</p>']
@@ -377,8 +397,11 @@ def export(job_id: str):
 @router.post('/jobs', status_code=202)
 def create(file: UploadFile = File(...), scene: str = Form('公区卫生'), interval: float = Form(5),
            standard: str = Form(''), checks: str = Form(''), tieStyle: str = Form('', max_length=400),
-           hairStyle: str = Form('', max_length=400)):
+           hairStyle: str = Form('', max_length=400), hotel: str = Form('', max_length=80)):
     ext = Path(file.filename or '').suffix.lower()
+    hotel = hotel.strip()
+    if not valid_hotel(hotel):
+        raise HTTPException(400, '酒店名称无效')
     if ext not in IMAGE | VIDEO or scene not in PROFILES or not 1 <= interval <= 120 or len(standard) > 1200:
         raise HTTPException(400, '文件类型、场景、抽样间隔或检查标准无效')
     try:
@@ -408,7 +431,7 @@ def create(file: UploadFile = File(...), scene: str = Form('公区卫生'), inte
         if not size:
             raise HTTPException(400, '文件为空')
         report = {'id': folder.name, 'model': MODEL_NAME, 'created': datetime.now(timezone.utc).isoformat(),
-                  'filename': Path(file.filename).name, 'extension': ext, 'scene': scene, 'checks': selected,
+                  'filename': Path(file.filename).name, 'extension': ext, 'hotel': hotel, 'scene': scene, 'checks': selected,
                   'standard': standard.strip(), 'interval': interval, 'state': '排队中', 'error': '',
                   'review': '待复核', 'groups': [], 'kind': '图片' if ext in IMAGE else '视频'}
         if gesture_scan:
@@ -476,8 +499,8 @@ def retest(job_id: str, request: Request):
         settings = {}
         if report.get('cameraId'):
             with request.app.state.patrol.connection() as db:
-                row = db.execute('SELECT standard,tieStyle,hairStyle FROM cameras WHERE id=? AND scene=?',
-                                 (report['cameraId'],report['scene'])).fetchone()
+                row = db.execute('SELECT standard,tieStyle,hairStyle FROM cameras WHERE id=? AND scene=? AND hotel=?',
+                                 (report['cameraId'],report['scene'],report.get('hotel',''))).fetchone()
             if row:
                 settings = dict(row)
         if not SLOTS.acquire(blocking=False):

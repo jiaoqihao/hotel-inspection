@@ -1,5 +1,6 @@
 node_modules/
 dist-local/
+dist-local-collector/
 __pycache__/
 *.pyc
 *.sqlite*

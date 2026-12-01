@@ -3,6 +3,8 @@ import re
 
 import requests
 
+from local.local_ports import TEXT_URL
+
 SCENES = ("会议", "销售沟通", "餐厅服务")
 SCENE_NAMES = {
     "会议": ("会议", "开会", "例会", "晨会", "交班会"),
@@ -58,7 +60,7 @@ def redact_locally(session, text):
         {"role":"user", "content":text},
     ]
     try:
-        response = session.post("http://127.0.0.1:8766/v1/chat/completions",
+        response = session.post(TEXT_URL + "/v1/chat/completions",
                                 json={"messages":messages, "temperature":0, "max_tokens":1200},
                                 timeout=(4, 90), allow_redirects=False)
         response.raise_for_status()

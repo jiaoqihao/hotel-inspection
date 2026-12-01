@@ -1,11 +1,8 @@
 """Periodic RTSP snapshots. One service process owns the scheduler and four workers."""
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
-import ctypes
-from ctypes import wintypes
 import hashlib
 import logging
-import os
 from pathlib import Path
 import shutil
 import sqlite3
@@ -18,40 +15,22 @@ import av
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field, SecretStr, ValidationError
 
-from local.vision_model import PROFILES, thumbnail
+from local.camera_collector.capture import capture
+from local.camera_collector.credentials import protect
+from local.vision_model import PROFILES
 from local.frontdesk_watch import Watchers
 from local.frontdesk_pose import SCENE
 
 WORKERS = 4
+COLLECTOR_TIMEOUT = 120
 MIN_FREE = 2 * 1024**3
 LOG = logging.getLogger(__name__)
 router = APIRouter(prefix='/api/patrol')
 
 
-class Blob(ctypes.Structure):
-    _fields_ = [('size', wintypes.DWORD), ('data', ctypes.POINTER(ctypes.c_ubyte))]
-
-
-def protect(value: bytes, decrypt=False) -> bytes:
-    if os.name != 'nt':
-        from cryptography.fernet import Fernet
-        cipher = Fernet(os.environ['HOTEL_CREDENTIAL_KEY'].encode('ascii'))
-        return cipher.decrypt(value) if decrypt else cipher.encrypt(value)
-    # Windows DPAPI, current user; keep the entire RTSP URI out of plaintext storage.
-    buf = (ctypes.c_ubyte * len(value)).from_buffer_copy(value)
-    source, result = Blob(len(value), buf), Blob()
-    operation = (ctypes.windll.crypt32.CryptUnprotectData if decrypt
-                 else ctypes.windll.crypt32.CryptProtectData)
-    if not operation(ctypes.byref(source), None, None, None, None, 1, ctypes.byref(result)):
-        raise RuntimeError('无法使用当前 Windows 账户读取或保存摄像头凭据')
-    try:
-        return ctypes.string_at(result.data, result.size)
-    finally:
-        ctypes.windll.kernel32.LocalFree(ctypes.cast(result.data, ctypes.c_void_p))
-
-
 class Camera(BaseModel):
     name: str = Field(min_length=1, max_length=80)
+    hotel: str = Field(default='', max_length=80)
     url: SecretStr | None = None
     minutes: int = Field(default=10, ge=1, le=1440)
     scene: str = '公区卫生'
@@ -65,6 +44,10 @@ def settings(camera, require_url=True):
     if not name or '://' in name or camera.scene not in PROFILES:
         raise ValueError('请填写点位名称并选择有效场景')
     data = dict(name=name, minutes=camera.minutes, scene=camera.scene, standard=camera.standard.strip())
+    if require_url or 'hotel' in camera.model_fields_set:
+        data['hotel'] = camera.hotel.strip()
+        if not valid_hotel(data['hotel']):
+            raise ValueError('酒店名称无效')
     for field in ('tieStyle', 'hairStyle'):
         if require_url or field in camera.model_fields_set:
             data[field] = getattr(camera, field).strip()
@@ -84,44 +67,28 @@ def settings(camera, require_url=True):
     return data
 
 
-def capture(url, sequence):
-    # Keep the decoded image in memory until the stream has been closed.
-    result = []
-    with av.open(url, format='rtsp', options={'rtsp_transport': 'tcp', 'allowed_media_types': 'video'},
-                 timeout=(5, 7)) as src:
-        stream = src.streams.video[0]
-        deadline = time.monotonic() + 9
-        start_pts = None
-        start_clock = time.monotonic()
-        for frame in src.decode(stream):
-            if time.monotonic() > deadline:
-                break
-            if frame.pts is not None and frame.time_base is not None:
-                stamp = float(frame.pts * frame.time_base)
-                if start_pts is None:
-                    start_pts = stamp
-                offset = stamp - start_pts
-            else:
-                offset = time.monotonic() - start_clock
-            if result and offset < len(result) * .5:
-                continue
-            result.append((round(max(offset, 0), 3) if sequence else None, thumbnail(frame.to_image())))
-            if not sequence or len(result) == 3:
-                break
-    if not result:
-        raise ValueError('no video frame')
-    return result
+def valid_hotel(hotel):
+    return (isinstance(hotel, str) and hotel == hotel.strip() and len(hotel) <= 80
+            and all(c.isprintable() for c in hotel) and '://' not in hotel)
+
+
+def scoped_fingerprint(hotel, fingerprint):
+    # Keep v1 hashes for unassigned points and namespace the existing UNIQUE key.
+    return f'{hotel}|{fingerprint}' if hotel else fingerprint
 
 
 class Patrol:
-    def __init__(self, root, submit, grab=capture, workers=WORKERS, submit_event=None):
+    def __init__(self, root, submit, grab=capture, workers=WORKERS, submit_event=None, frontdesk_capture=False,
+                 collector_hotels=()):
         self.root = Path(root)
         self.db = self.root / 'patrol.sqlite3'
         self.submit, self.grab, self.workers = submit, grab, workers
         self.stop_event = threading.Event()
         self.wake = threading.Event()
         self.thread = None
-        self.watchers = Watchers(self, submit_event) if submit_event else None
+        self.frontdesk_capture = frontdesk_capture
+        self.collector_hotels = tuple(collector_hotels)
+        self.watchers = Watchers(self, submit_event) if submit_event and not frontdesk_capture else None
         with self.connection() as db:
             db.executescript("""
                 CREATE TABLE IF NOT EXISTS cameras(
@@ -141,6 +108,12 @@ class Patrol:
                 db.execute("ALTER TABLE cameras ADD COLUMN hairStyle TEXT NOT NULL DEFAULT ''")
                 db.execute('ALTER TABLE cameras ADD COLUMN gesture_job TEXT')
                 db.execute('PRAGMA user_version=1')
+            if db.execute('PRAGMA user_version').fetchone()[0] < 2:
+                db.execute("ALTER TABLE cameras ADD COLUMN hotel TEXT NOT NULL DEFAULT ''")
+                db.execute("ALTER TABLE attempts ADD COLUMN hotel TEXT NOT NULL DEFAULT ''")
+                db.execute("CREATE INDEX camera_hotel_due ON cameras(hotel,enabled,phase,due)")
+                db.execute("CREATE INDEX attempt_hotel_time ON attempts(hotel,started DESC)")
+                db.execute('PRAGMA user_version=2')
 
     @contextmanager
     def connection(self):
@@ -152,13 +125,19 @@ class Patrol:
         finally:
             db.close()
 
+    def validate_assignment(self, hotel):
+        if self.collector_hotels and hotel not in self.collector_hotels:
+            raise HTTPException(400, '请选择服务器已配置采集密钥的酒店')
+
     def add(self, cameras):
         data = [settings(c) for c in cameras]
         now = time.time()
         with self.connection() as db:
             for index, row in enumerate(data):
-                db.execute("""INSERT INTO cameras(id,name,secret,fingerprint,minutes,scene,standard,due,tieStyle,hairStyle)
-                    VALUES(:id,:name,:secret,:fingerprint,:minutes,:scene,:standard,:due,:tieStyle,:hairStyle)""",
+                self.validate_assignment(row['hotel'])
+                row['fingerprint'] = scoped_fingerprint(row['hotel'], row['fingerprint'])
+                db.execute("""INSERT INTO cameras(id,hotel,name,secret,fingerprint,minutes,scene,standard,due,tieStyle,hairStyle)
+                    VALUES(:id,:hotel,:name,:secret,:fingerprint,:minutes,:scene,:standard,:due,:tieStyle,:hairStyle)""",
                            dict(row, id=uuid.uuid4().hex, due=now+index*.5))
         self.wake.set()
 
@@ -183,15 +162,19 @@ class Patrol:
             self.thread.join()
             self.pool.shutdown(wait=True)
 
-    def claim(self):
+    def claim(self, hotel=None):
         now = time.time()
         with self.connection() as db:
             db.execute('BEGIN IMMEDIATE')
             occupied = db.execute("SELECT count(*) FROM cameras WHERE phase!='idle'").fetchone()[0]
             if occupied >= self.workers:
                 return None
-            row = db.execute("""SELECT * FROM cameras WHERE enabled=1 AND phase='idle' AND due<=?
-                             ORDER BY due,id LIMIT 1""", (now,)).fetchone()
+            query = "SELECT * FROM cameras WHERE enabled=1 AND phase='idle' AND due<=?"
+            params = [now]
+            if hotel is not None:
+                query += " AND hotel=?"
+                params.append(hotel)
+            row = db.execute(query + " ORDER BY due,id LIMIT 1", params).fetchone()
             if row is None:
                 return None
             run_id = uuid.uuid4().hex
@@ -199,13 +182,40 @@ class Patrol:
             due = row['due'] + (int((now-row['due']) // period)+1)*period
             db.execute("UPDATE cameras SET phase='capture',started=?,due=?,active_job=? WHERE id=?",
                        (now,due,run_id,row['id']))
-            db.execute("INSERT INTO attempts(id,camera,name,started,outcome) VALUES(?,?,?,?,'抓帧中')",
-                       (run_id,row['id'],row['name'],now))
+            db.execute("INSERT INTO attempts(id,camera,name,hotel,started,outcome) VALUES(?,?,?,?,?,'抓帧中')",
+                       (run_id,row['id'],row['name'],row['hotel'],now))
             return dict(row), run_id
+
+    def expire_claims(self):
+        now = time.time()
+        with self.connection() as db:
+            db.execute('BEGIN IMMEDIATE')
+            rows = db.execute("SELECT id,active_job FROM cameras WHERE phase='capture' AND started<?",
+                              (now - COLLECTOR_TIMEOUT,)).fetchall()
+            for row in rows:
+                self.finish(db, row['id'], row['active_job'], None, '前台采集超时', now)
+
+    @staticmethod
+    def finish(db, camera_id, run_id, job, outcome, finished):
+        db.execute('UPDATE attempts SET ended=?,outcome=?,job=? WHERE id=?',
+                   (finished, outcome, job, run_id))
+        row = db.execute('SELECT due,minutes FROM cameras WHERE id=? AND active_job=?',
+                         (camera_id, run_id)).fetchone()
+        if row:
+            period = row['minutes'] * 60
+            due = row['due']
+            if due < finished:
+                due += (int((finished - due) // period) + 1) * period
+            db.execute("""UPDATE cameras SET phase='idle',ended=?,outcome=?,active_job=NULL,due=?
+                          WHERE id=?""", (finished, outcome, due, camera_id))
 
     def loop(self):
         while not self.stop_event.is_set():
             try:
+                if self.frontdesk_capture:
+                    self.expire_claims()
+                    self.stop_event.wait(5)
+                    continue
                 task = self.claim()
                 if task:
                     self.pool.submit(self.execute, *task)
@@ -241,30 +251,24 @@ class Patrol:
         finally:
             finished = time.time()
             with self.connection() as db:
-                db.execute('UPDATE attempts SET ended=?,outcome=?,job=? WHERE id=?',
-                           (finished,outcome,job,run_id))
-                row = db.execute('SELECT due,minutes FROM cameras WHERE id=?',(camera['id'],)).fetchone()
-                if row:
-                    period = row['minutes'] * 60
-                    due = row['due']
-                    if due < finished:
-                        due += (int((finished-due)//period)+1)*period
-                    db.execute("""UPDATE cameras SET phase='idle',ended=?,outcome=?,active_job=NULL,due=?
-                                WHERE id=?""", (finished,outcome,due,camera['id']))
+                self.finish(db, camera['id'], run_id, job, outcome, finished)
             self.wake.set()
 
-    def overview(self):
+    def overview(self, hotel=None):
         with self.connection() as db:
-            cameras = db.execute("""SELECT id,name,scene,standard,tieStyle,hairStyle,gesture_job,minutes,enabled,due,phase,
-                started,ended,outcome,last_job FROM cameras ORDER BY name,id""").fetchall()
-            history = db.execute("""SELECT name,started,ended,outcome,job FROM attempts
-                                     ORDER BY started DESC LIMIT 40""").fetchall()
+            cameras = db.execute("""SELECT id,hotel,name,scene,standard,tieStyle,hairStyle,gesture_job,minutes,enabled,due,phase,
+                started,ended,outcome,last_job FROM cameras WHERE (? IS NULL OR hotel=?) ORDER BY hotel,name,id""",
+                                 (hotel, hotel)).fetchall()
+            history = db.execute("""SELECT hotel,name,started,ended,outcome,job FROM attempts
+                                     WHERE (? IS NULL OR hotel=?) ORDER BY started DESC LIMIT 40""",(hotel,hotel)).fetchall()
+            hotels = {r[0] for r in db.execute("SELECT DISTINCT hotel FROM cameras UNION SELECT DISTINCT hotel FROM attempts")}
         statuses = self.watchers.snapshot() if self.watchers else {}
         cameras = [dict(r) for r in cameras]
         for camera in cameras:
-            if camera['scene'] == SCENE:
+            if camera['scene'] == SCENE and not self.frontdesk_capture:
                 camera['gestureStatus'] = statuses.get(camera['id'], '等待监听') if camera['enabled'] else '已暂停监听'
-        return {'cameras': cameras, 'history': [dict(r) for r in history],
+        return {'captureMode': 'frontdesk' if self.frontdesk_capture else 'server', 'cameras': cameras, 'history': [dict(r) for r in history],
+                'hotels': sorted(hotels | set(self.collector_hotels)), 'collectorHotels': self.collector_hotels,
                 'workers': self.workers, 'running': bool(self.thread and self.thread.is_alive())}
 
 
@@ -273,8 +277,8 @@ def service(request):
 
 
 @router.get('')
-def overview(request: Request):
-    return service(request).overview()
+def overview(request: Request, hotel: str | None = None):
+    return service(request).overview(hotel)
 
 
 @router.post('/cameras')
@@ -297,7 +301,24 @@ async def add(request: Request):
 async def edit(key: str, request: Request):
     try:
         data = settings(Camera.model_validate(await request.json()), require_url=False)
-        with service(request).connection() as db:
+        patrol = service(request)
+        with patrol.connection() as db:
+            db.execute('BEGIN IMMEDIATE')
+            row = db.execute('SELECT hotel,fingerprint,phase FROM cameras WHERE id=?',(key,)).fetchone()
+            if not row:
+                raise HTTPException(404,'点位不存在')
+            hotel = data.get('hotel', row['hotel'])
+            patrol.validate_assignment(hotel)
+            moving = hotel != row['hotel']
+            if moving and row['phase'] != 'idle':
+                raise HTTPException(409, '请等待当前巡检完成后再调整酒店')
+            if moving:
+                data.update(last_job=None, gesture_job=None, started=None, ended=None, outcome=None)
+            if patrol.frontdesk_capture and row['phase'] == 'capture':
+                raise HTTPException(409, '前台正在抓帧，请在上传完成后修改点位')
+            if moving or 'fingerprint' in data:
+                raw = data.get('fingerprint') or row['fingerprint'].rsplit('|', 1)[-1]
+                data['fingerprint'] = scoped_fingerprint(hotel, raw)
             fields = ','.join(col+'=:'+col for col in data)
             changed = db.execute('UPDATE cameras SET '+fields+
                                  ',due=:due WHERE id=:id',dict(data,id=key,due=time.time()+data['minutes']*60))

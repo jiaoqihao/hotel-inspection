@@ -6,6 +6,8 @@ import time
 
 import requests
 
+from local.local_ports import TEXT_URL
+
 CATEGORIES = ("客诉", "潜在客诉", "客需", "商机", "咨询", "其他")
 RULES = (
     (
@@ -110,7 +112,7 @@ def extract(segments):
 
 def semantic(segments):
     """Local, optional reclassification. Reject unknown fields and ungrounded quotations."""
-    host = "http://127.0.0.1:8766"
+    host = TEXT_URL
     if not segments or sum(len(s["text"]) for s in segments) > 6500:
         return []
     try:

@@ -109,6 +109,7 @@ class FrontDeskTests(unittest.TestCase):
             with (patch.object(vision_api,'STORE',store),patch.object(vision_api,'INDEX',store/'index.sqlite3')):
                 with vision_api.report_index() as db:
                     db.execute('CREATE TABLE jobs(id PRIMARY KEY,filename,created,scene,state,review)')
+                    vision_api.migrate_report_index(db)
                 vision_api.save(folder,report)
                 with patrol.connection() as db:
                     db.execute('INSERT INTO attempts(id,job,camera,name,started,ended) VALUES(?,?,?,?,?,?)',
@@ -372,6 +373,7 @@ class FrontDeskTests(unittest.TestCase):
                   patch.object(api,'ensure_model'), patch.object(api.POOL,'submit') as submit):
                 with api.report_index() as db:
                     db.execute('CREATE TABLE jobs(id PRIMARY KEY, filename,created,scene,state,review)')
+                    api.migrate_report_index(db)
                 group={'frames':[{'file':'sample.jpg','seconds':None}],'findings':[]}
                 report=dict(id=folder.name,filename='测试',created='2026-01-01',scene='前台接待',state='已完成',
                             review='已确认',reviewNote='现场复核',groups=[group],checks=['地面垃圾'],standard='测试要求')

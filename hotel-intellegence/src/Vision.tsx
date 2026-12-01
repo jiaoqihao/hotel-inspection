@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ChevronRight, ClipboardList, FileImage, Plus, Upload, Video } from 'lucide-react';
 import { EmptyState, WorkHeading, StateTag } from './Workspace';
+import HotelFilter from './HotelFilter';
 import UniformStyles from './UniformStyles';
 
-type Summary = { id: string; filename: string; created: string; scene: string; state: string; review: string };
-type Attempt = {name:string; started:number; outcome:string; job:string|null};
+type Summary = { hotel?:string; id: string; filename: string; created: string; scene: string; state: string; review: string };
+type Attempt = {hotel?:string; name:string; started:number; outcome:string; job:string|null};
 type Group = { gesture?:{person:number; seconds:number; style:string}; frames: {file: string; role?:string; seconds: number | null}[]; findings: {name: string; status: string; detail: string; level: string}[] };
 type Report = Summary & {kind: string; error: string; groups: Group[]; model: string; reviewNote?: string; gestureCount?:number; gestureVersion?:number; sourceJobId?: string; recheckId?: string; retestedAt?: string; retestError?: string};
-type Setup = {poseInstalled?:boolean; installed: boolean; profiles: Record<string,string[]>; model: string};
+type Setup = {hotels?:string[]; poseInstalled?:boolean; installed: boolean; profiles: Record<string,string[]>; model: string};
 const base = 'api/vision';
 const stamp = (s: number | null) => s === null ? '输入图片' : `${Math.floor(s / 60)}:${(s % 60).toFixed(2).padStart(5,'0')}`;
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -39,6 +40,11 @@ export default function Vision({token,pending,setPending,canExport=true}: {token
   const [tie,setTie] = useState('');
   const [hair,setHair] = useState('');
   const [jobs, setJobs] = useState<Summary[]>([]);
+  const [hotelFilter,setHotelFilter] = useState<string|null>(null);
+  const [cameraHotels,setCameraHotels] = useState<string[]>([]);
+  const [uploadHotel,setUploadHotel] = useState('');
+  const hotelQuery = hotelFilter === null ? '' : '&hotel='+encodeURIComponent(hotelFilter);
+  const hotels = [...new Set([...cameraHotels,...(setup?.hotels||[])])].sort();
   const [history,setHistory] = useState<Attempt[]>([]);
   const [historyOffline,setHistoryOffline] = useState(false);
   const [offset, setOffset] = useState(0);
@@ -69,7 +75,7 @@ export default function Vision({token,pending,setPending,canExport=true}: {token
     async function refresh() {
       try {
         const [config, list, selected] = await Promise.all([
-          request<Setup>('/status'), request<Summary[]>('/jobs?limit=41&offset='+offset+'&pending='+pending), id ? request<Report>('/jobs/' + id) : null]);
+          request<Setup>('/status'), request<Summary[]>('/jobs?limit=41&offset='+offset+'&pending='+pending+hotelQuery), id ? request<Report>('/jobs/' + id) : null]);
         if (active) {
           setSetup(config); setJobs(list); setReport(selected); setRefreshError('');
         }
@@ -78,23 +84,23 @@ export default function Vision({token,pending,setPending,canExport=true}: {token
     }
     refresh();
     return () => {active = false; clearTimeout(timer);};
-  }, [id,offset,pending]);
+  }, [id,offset,pending,hotelQuery]);
   useEffect(() => {
     if(id || creating) return;
     let active=true;
     let timer: ReturnType<typeof setTimeout>;
     async function refreshHistory(){
       try {
-        const response=await fetch('api/patrol');
+        const response=await fetch('api/patrol'+(hotelQuery?'?'+hotelQuery.slice(1):''));
         if(!response.ok)throw Error();
         const result=await response.json();
-        if(active){setHistory(result.history);setHistoryOffline(false);}
+        if(active){setHistory(result.history);setCameraHotels(result.hotels||[]);setHistoryOffline(false);}
       } catch {if(active)setHistoryOffline(true);}
       if(active)timer=setTimeout(refreshHistory,3500);
     }
     refreshHistory();
     return ()=>{active=false;clearTimeout(timer);};
-  },[id,creating]);
+  },[id,creating,hotelQuery]);
   function select(next: string) {
     window.history.replaceState(null, '', next ? '#vision/'+next : '#vision');
     setCreating(false); setReport(null); setId(next); setNote(''); setError('');}
@@ -103,7 +109,7 @@ export default function Vision({token,pending,setPending,canExport=true}: {token
     setBusy(true); setError('');
     try {
       const body = new FormData();
-      body.set('file',file); body.set('scene',scene); body.set('standard',standard);
+      body.set('hotel',uploadHotel.trim()); body.set('file',file); body.set('scene',scene); body.set('standard',standard);
       body.set('checks',JSON.stringify(chosen)); body.set('interval',String(interval));
       if(gestureScan){body.set('tieStyle',tie);body.set('hairStyle',hair);}
       const job = await request<{id:string}>('/jobs',{method:'POST', headers:{'x-local-token':token},body});
@@ -131,7 +137,7 @@ export default function Vision({token,pending,setPending,canExport=true}: {token
     {(creating || id) && <button className="work-back" onClick={()=>select('')}><ArrowLeft size={16}/>返回巡检记录</button>}
     <WorkHeading title={creating ? '新建巡检' : id ? '巡检报告' : '巡检记录'}
       description={creating ? '选择现场素材与检查项，在本机分析。' : id ? undefined : '查看点位自动巡检和手动上传的报告，跟进证据与整改。'}>
-      {!creating && !id && <button className="primary" onClick={()=>{setError('');setCreating(true);}}><Plus size={16}/>新建巡检</button>}
+      {!creating && !id && <button className="primary" onClick={()=>{setError('');setUploadHotel(hotelFilter||'');setCreating(true);}}><Plus size={16}/>新建巡检</button>}
     </WorkHeading>
     {(error || refreshError) && <p role="alert" className="work-notice">{error || refreshError}</p>}
     {creating && <section className="work-card vision-card vision-compose">
@@ -142,6 +148,8 @@ export default function Vision({token,pending,setPending,canExport=true}: {token
         <small>{file ? '点击更换素材' : '单文件最多 300 MB，视频最长 30 分钟'}</small>
       </button>
       <h2>检查设置</h2>
+      <label>所属酒店<input list="inspection-hotels" maxLength={80} value={uploadHotel} onChange={e=>setUploadHotel(e.target.value)} placeholder="选择或输入酒店名称"/></label>
+      <datalist id="inspection-hotels">{hotels.filter(Boolean).map(h=><option key={h} value={h}/>)}</datalist>
       <div className="vision-fields"><label>巡检场景<select value={scene} onChange={e=>{setScene(e.target.value); setChecks(null);}}>{Object.keys(setup?.profiles || {'公区卫生':[]}).map(s=><option key={s}>{s}</option>)}</select></label>
       <label>视频采样间隔（秒）<input type="number" min="1" max="120" value={interval} onChange={e=>setIntervalValue(Number(e.target.value))}/></label></div>
       <fieldset className="vision-options"><legend>检查项</legend>{options.map(name=><label key={name}><input type="checkbox" checked={chosen.includes(name)} onChange={e=>setChecks(e.target.checked ? [...chosen,name] : chosen.filter(x=>x!==name))}/>{name}</label>)}</fieldset>
@@ -153,7 +161,7 @@ export default function Vision({token,pending,setPending,canExport=true}: {token
       <div className="compose-foot"><button className="primary" disabled={busy || !file || !token || !chosen.length || !setup?.installed || (gestureScan && setup.poseInstalled===false) || interval<1 || interval>120} onClick={submit}>{busy?'正在提交…':'开始本地分析'}</button>
       <small>{setup ? (setup.installed ? setup.model : '等待本地视觉模型安装') : '正在连接巡检服务…'}</small></div></section>}
     {id && !report && !refreshError && <p role="status">正在读取巡检记录…</p>}
-    {id && report && <section className="work-card vision-card vision-report"><div className="section-title"><div><h2>{report.filename}</h2><p>{report.scene} · {report.kind}　<StateTag value={report.state}/> <StateTag value={report.review}/></p></div>
+    {id && report && <section className="work-card vision-card vision-report"><div className="section-title"><div><h2>{report.filename}</h2><p>{report.hotel||'未分配酒店'} · {report.scene} · {report.kind}　<StateTag value={report.state}/> <StateTag value={report.review}/></p></div>
       <div className="vision-checks"><button className="secondary small" disabled={busy || !token || !['已完成','失败'].includes(report.state)} onClick={()=>action()}>{report.state==='复测中'?'复测中…':'复测'}</button>
         {report.state==='已完成' && canExport && <><a className="secondary small" href={base+'/jobs/'+id+'/export'} download>导出图文报告</a><button className="secondary small" onClick={()=>exportReport(report)}>导出 JSON</button></>}</div></div>
       {report.state==='复测中' && <p role="status">已提交复测，完成后自动更新结果。</p>}
@@ -178,20 +186,20 @@ export default function Vision({token,pending,setPending,canExport=true}: {token
         {group.findings.map(f=><div className="finding" key={f.name}><strong>{f.name}</strong> <span className={'tag '+(f.status==='发现异常'?'amber':f.status==='未见异常'?'green':'neutral')}>{f.status}</span> {f.level}<p>{f.detail}</p></div>)}</details>)}
       {report.state==='已完成' && <div><label>复核与整改记录<textarea placeholder={report.reviewNote || '填写复核意见或整改结果'} value={note} maxLength={1000} onChange={e=>setNote(e.target.value)}/></label>{report.reviewNote && <p>已记录：{report.reviewNote}</p>}<div className="vision-checks">{['已确认','已标误报','待整改','已复查'].map(state=><button className="secondary small" disabled={busy} key={state} onClick={()=>action(state)}>{state}</button>)}</div></div>}</section>}
     {!id && !creating && <section className="work-card vision-ledger">
-      <header className="work-card-head"><ClipboardList size={19}/><h2>巡检报告</h2>
+      <header className="work-card-head"><ClipboardList size={19}/><h2>巡检报告</h2><HotelFilter hotels={hotels} value={hotelFilter} onChange={h=>{setOffset(0);setHotelFilter(h);}}/>
         <div className="work-switch" aria-label="复核状态">{[false,true].map(value=><button key={String(value)} aria-pressed={pending===value}
           onClick={()=>{setOffset(0);setPending(value);}}>{value?'待整改':'全部记录'}</button>)}</div>
       </header>
       {historyOffline && <p className="work-notice" role="status">点位运行状态暂时无法更新。</p>}
       {!pending && offset===0 && withoutReport.length>0 && <details className="patrol-attempts">
         <summary>最近未生成报告的巡检（{withoutReport.length}）</summary>
-        <ul>{withoutReport.map((run,i)=><li key={run.started+'-'+i}><strong>{run.name}</strong>
+        <ul>{withoutReport.map((run,i)=><li key={run.started+'-'+i}><strong>{run.hotel||'未分配酒店'} · {run.name}</strong>
           <span>{new Date(run.started*1000).toLocaleString('zh-CN')}</span><span>{run.outcome}</span></li>)}</ul>
       </details>}
       {visibleJobs.length ? <ul className="vision-list">{visibleJobs.map(job=>
         <li key={job.id}><button onClick={()=>select(job.id)}>
           <span className="work-icon"><FileImage size={19}/></span>
-          <span className="job-name"><strong>{job.filename}</strong><small>{job.scene} · {new Date(job.created).toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false})}{outcomes.has(job.id) && ' · '+outcomes.get(job.id)}</small></span>
+          <span className="job-name"><strong>{job.filename}</strong><small>{job.hotel||'未分配酒店'} · {job.scene} · {new Date(job.created).toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false})}{outcomes.has(job.id) && ' · '+outcomes.get(job.id)}</small></span>
           <span className="job-states"><StateTag value={job.state}/><StateTag value={job.review}/></span><ChevronRight size={16}/>
         </button></li>)}</ul> : <EmptyState icon={Video}
           title={!setup ? (refreshError ? '巡检记录暂不可用' : '正在读取巡检记录…') : pending ? '暂无待整改记录' : '暂无巡检报告'}

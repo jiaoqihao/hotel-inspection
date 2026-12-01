@@ -8,7 +8,9 @@ import av
 from PIL import Image, ImageOps
 import requests
 
-URL = 'http://127.0.0.1:8767'
+from local.camera_collector.capture import thumbnail
+from local.local_ports import VISION_URL as URL
+
 CHECKS = {
     '仪容仪表': '只检查可辨认的前台员工工服是否明显不整。无法确认员工或衣着细节时选不可判定。',
     '微笑服务': '只描述接待瞬间可见表情。不清晰、无接待场景或没拍到笑容均不可据此判违规。',
@@ -21,17 +23,17 @@ CHECKS = {
     '烟雾': '寻找可见的弥散烟雾，无法区分蒸汽、雾气或逆光时标记不可判定。',
     '限制区域人员进入': '仅依据用户明确给出的禁入区域与适用条件判断。没有区域依据或画面无法核实时不可判定。禁止依据长相、衣着、身份推测可疑。',
 }
-PROFILES = {'公区卫生': list(CHECKS)[3:7], '前台接待': list(CHECKS)[:3], '消防与安全': list(CHECKS)[7:]}
-PROFILES['综合巡检'] = list(CHECKS)
+FIRE_CHECKS = ('明火', '烟雾')
+PROFILES = {
+    '公区卫生': ['地面垃圾', '桌面未清理', '垃圾桶满溢', '物品乱堆', *FIRE_CHECKS],
+    '前台接待': ['仪容仪表', '微笑服务', '双手递物'],
+    '消防与安全': [*FIRE_CHECKS, '限制区域人员进入'],
+    '综合巡检': list(CHECKS),
+}
 STATUSES = ['发现异常', '未见异常', '无法判断']
 IMAGE = {'.jpg', '.jpeg', '.png', '.webp', '.bmp'}
 VIDEO = {'.mp4', '.mov', '.mkv', '.avi', '.webm', '.m4v'}
 MAX_FRAMES = 24
-
-
-def thumbnail(image):
-    image.thumbnail((1120, 840))
-    return image.convert('RGB')
 
 
 def media_groups(path, interval):
@@ -198,6 +200,6 @@ def inspect_group(names, images, stamps, instructions):
         for name in active:
             fixed[name] = finding(result[name], name)
     return [{'name': name, 'status': fixed[name][0], 'detail': fixed[name][1],
-             'level': ('优先核实' if name in ('明火', '烟雾') else '需要复核') if fixed[name][0] == '发现异常' else ''}
+             'level': ('优先核实' if name in FIRE_CHECKS else '需要复核') if fixed[name][0] == '发现异常' else ''}
             for name in names]
 

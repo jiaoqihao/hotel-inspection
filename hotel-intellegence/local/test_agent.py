@@ -47,6 +47,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             db.execute(
                 "CREATE TABLE jobs(id TEXT PRIMARY KEY,filename,created,scene,state,review)"
             )
+            vision_api.migrate_report_index(db)
         self.client = await self.login("测试客房", "部门员工", "客房部")
         self.other = await self.login("测试管理员", "管理员", "")
         self.root = root
@@ -86,7 +87,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             for p, ops in server.app.openapi()["paths"].items()
             if p.startswith("/api/")
             and not p.startswith(("/api/agent/", "/api/session"))
-            and p != "/api/ping"
+            and p not in {"/api/ping", "/api/patrol/collector/claim", "/api/patrol/collector/result"}
             for m in ops
         }
         self.assertEqual(routes, actual)

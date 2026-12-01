@@ -55,7 +55,7 @@ class Watchers:
                         if stop.is_set():
                             return
                         with self.patrol.connection() as db:
-                            current = db.execute('SELECT id,name,secret,standard,tieStyle,hairStyle FROM cameras '
+                            current = db.execute('SELECT id,name,hotel,secret,standard,tieStyle,hairStyle FROM cameras '
                                                  'WHERE id=? AND enabled=1 AND scene=?', (key,SCENE)).fetchone()
                         if current is None or dict(current) != camera:
                             return
@@ -64,8 +64,8 @@ class Watchers:
                         job, future = self.submit(camera, event)
                         with self.patrol.connection() as db:
                             db.execute('UPDATE cameras SET gesture_job=? WHERE id=?', (job, key))
-                            db.execute('INSERT INTO attempts(id,camera,name,started,outcome,job) VALUES(?,?,?,?,?,?)',
-                                       (job,key,camera['name'],event.stamp,'举手仪容检查排队中',job))
+                            db.execute('INSERT INTO attempts(id,camera,name,hotel,started,outcome,job) VALUES(?,?,?,?,?,?,?)',
+                                       (job,key,camera['name'],camera['hotel'],event.stamp,'举手仪容检查排队中',job))
                         progress(time.time(), '巡检记录已写入')
                         future.add_done_callback(lambda result, job=job: self.finished(job, result))
                 if stop.is_set():
@@ -89,7 +89,7 @@ class Watchers:
 
     def reconcile(self):
         with self.patrol.connection() as db:
-            rows = db.execute('SELECT id,name,secret,standard,tieStyle,hairStyle FROM cameras WHERE enabled=1 AND scene=?',
+            rows = db.execute('SELECT id,name,hotel,secret,standard,tieStyle,hairStyle FROM cameras WHERE enabled=1 AND scene=?',
                               (SCENE,)).fetchall()
         wanted = {row['id']: dict(row) for row in rows}
         for key, (camera, stop, thread) in list(self.listeners.items()):

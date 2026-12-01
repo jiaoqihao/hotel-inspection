@@ -10,6 +10,11 @@ import mcp.types as types
 from mcp.server.lowlevel import Server
 from mcp.server.stdio import stdio_server
 
+if __package__:
+    from .local_ports import APP_PORT, APP_URL
+else:
+    from local_ports import APP_PORT, APP_URL
+
 LEGACY = {"hotel_overview", "list_recordings", "recording_module"}
 
 
@@ -20,7 +25,7 @@ def api(method, path, body=None):
             "X-Local-Token": api("GET", "/api/status")["token"],
             "Content-Type": "application/json",
         }
-    conn = HTTPConnection("127.0.0.1", 8765, timeout=90)
+    conn = HTTPConnection("127.0.0.1", APP_PORT, timeout=90)
     try:
         conn.request(
             method,
@@ -107,7 +112,7 @@ def local_input(name):
             httpx.Client(trust_env=False, timeout=120) as client,
         ):
             response = client.post(
-                "http://127.0.0.1:8765/api/agent/uploads",
+                APP_URL + "/api/agent/uploads",
                 files={"file": (Path(selected).name, f)},
                 headers={"X-Local-Token": api("GET", "/api/status")["token"]},
             )
@@ -142,16 +147,16 @@ async def call_tool(ctx, params):
             )
         if outcome.get("state") == "pending":
             outcome["confirmUrl"] = (
-                "http://127.0.0.1:8765/#ai/action/" + outcome["call"]
+                APP_URL + "/#ai/action/" + outcome["call"]
             )
         for ref in outcome.get("evidence", []):
             if ref.get("url", "").startswith("api/agent/"):
-                ref["url"] = "http://127.0.0.1:8765/" + ref["url"]
+                ref["url"] = APP_URL + "/" + ref["url"]
         if isinstance(outcome.get("data"), dict) and str(
             outcome["data"].get("resource", "")
         ).startswith("api/agent/"):
             outcome["data"]["resource"] = (
-                "http://127.0.0.1:8765/" + outcome["data"]["resource"]
+                APP_URL + "/" + outcome["data"]["resource"]
             )
         content = (
             outcome["data"]
