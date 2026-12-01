@@ -1,5 +1,5 @@
 # 开发与发布
-main 保存可运行版本。按功能创建短期分支，例如 feat/phone-call-import 和 fix/camera-scheduler。提交说明写清行为变化。目录移动、数据迁移、业务变更分别提交。
+main 保存可运行版本。按功能创建短期分支，例如 feat/phone-call-import 和 fix/camera-scheduler，完成检查后直接合并到 main，不使用 dev 分支。main 更新后由 GitHub Actions 验证并自动部署到服务器。提交说明写清行为变化。目录移动、数据迁移、业务变更分别提交。
 
 ## 开发约定
 模块所有权见 [架构说明](docs/architecture/platform.md)。复用现有依赖，保持接口和数据的向后兼容。公共接口变更附旧记录回归样例。音视频、分机映射、通话明细、凭据、数据库及备份存于仓库外。提交前通过 git diff --cached 和 git check-ignore 核对。示例使用合成内容。
