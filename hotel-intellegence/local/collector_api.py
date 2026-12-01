@@ -66,7 +66,10 @@ router = APIRouter(prefix=PREFIX)
 
 @router.post('/claim')
 def claim(request: Request, hotel: str = Depends(require_collector)):
-    patrol = request.app.state.patrol
+    return claim_task(request.app.state.patrol, hotel)
+
+
+def claim_task(patrol, hotel):
     task = patrol.claim(hotel)
     if not task:
         return {'task': None}

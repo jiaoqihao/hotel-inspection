@@ -26,6 +26,7 @@ extension-map*.csv
 
 phone-recordings/
 phone-inbox/
+hotels-v1/
 *.ready.json
 *.ready.done
 *.ready.rejected

@@ -117,6 +117,24 @@ class WorkspaceTests(unittest.TestCase):
         self.assertEqual(self.client.get(self.b+"phone/orders").json(), [])
         self.assertEqual(self.client.post(self.b+"phone/orders/"+order, json={"state":"处理中"}).status_code, 404)
 
+    def test_ssh_settings_belong_to_hotel_administrators(self):
+        self.login(self.b)
+        self.assertEqual(self.client.get("/api/hub-ssh").status_code, 401)
+        self.login("/api/")
+        self.assertEqual(self.client.get("/api/hub-ssh").status_code, 409)
+        key = self.client.post(self.a+"hub-ssh/key").json()["publicKey"]
+        self.assertTrue(key.startswith("ssh-ed25519 "))
+        self.assertEqual(self.client.get(self.b+"hub-ssh").json()["publicKey"], "")
+        response = self.client.put(self.a+"hub-ssh", json=dict(host="example.invalid", port=2201,
+                                                               username="hub", hostKey=key))
+        response.raise_for_status()
+        self.assertIsNone(self.client.get(self.b+"hub-ssh").json()["endpoint"])
+        with workspaces.select(self.names[0]):
+            access.set_user("测试前台", "test-hotel-password", "前台", "")
+        self.client.post(self.a+"session/login", json={"name":"测试前台","password":"test-hotel-password"}).raise_for_status()
+        for method, suffix in (("get",""), ("post","/test"), ("post","/connect"), ("post","/key")):
+            self.assertEqual(getattr(self.client, method)(self.a+"hub-ssh"+suffix).status_code, 403)
+
     def test_camera_scope_and_old_link(self):
         self.login(self.b)
         self.login("/api/")

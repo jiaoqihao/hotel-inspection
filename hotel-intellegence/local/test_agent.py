@@ -86,7 +86,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             (p, m)
             for p, ops in server.app.openapi()["paths"].items()
             if p.startswith("/api/")
-            and not p.startswith(("/api/agent/", "/api/session"))
+            and not p.startswith(("/api/agent/", "/api/session", "/api/hub-ssh"))
             and p not in {"/api/ping", "/api/patrol/collector/claim", "/api/patrol/collector/result"}
             for m in ops
         }

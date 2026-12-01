@@ -9,6 +9,7 @@ import { createRoot } from 'react-dom/client';
 import './style.css';
 import './platform.css';
 import Phone from './Phone';
+import HotelSSH from './HotelSSH';
 import {Overview, Store, type User, request, HotelSelector} from './Store';
 import Vision from './Vision';
 import Patrol from './Patrol';
@@ -287,6 +288,7 @@ function App({user,store}:{user:User;store:boolean}){
       {page==='settings'&&<div className="work-page">
         <WorkHeading title="系统设置" description="查看本机分析服务、模型与数据保存位置。"/>
         <div className="work-settings">
+          {user.role==='管理员' && <HotelSSH token={health?.token || ''} />}
           <section className="work-card"><header className="work-card-head"><HardDrive size={19}/><h2>模型运行状态</h2></header>
             {[
               {label:'语音转写', icon:'mic', model:health?.asrModel || 'SenseVoice Small', ready:health?.asr, waiting:'等待模型下载'},

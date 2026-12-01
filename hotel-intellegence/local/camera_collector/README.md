@@ -52,6 +52,8 @@ $buildDir = Join-Path $env:TEMP 'HotelCameraCollector-build'
 
 无人值守运行可通过进程环境同时提供 `HOTEL_COLLECTOR_SERVER` 和 `HOTEL_COLLECTOR_TOKEN`。使用 `--once` 可检查连接，并在有到期点位时完成一轮采集。现场验收需核对前台到摄像头的 RTSP 账号和网络、到服务器的 HTTPS 证书和路径、服务器视觉模型及实际取景是否满足检查所需。
 
+管理员也可在[多酒店工作台的 SSH 设置](../../多酒店工作台.md#ssh-连接前台主机)中连接前台主机，通过按酒店验证的隧道收发采集任务和图片。
+
 ## Linux 前台与 Windows 工作台联调
 
 Linux 前台可将采集程序配置为用户级服务，使用本店密钥领取任务。新增点位默认使用前台配置的 `HOTEL_CAMERA_INTERFACE`，已单独指定网卡的点位沿用自身配置。若服务命名为 `hotel-camera-collector.service`，可用 `systemctl --user status hotel-camera-collector.service` 检查运行状态。

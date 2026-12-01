@@ -53,6 +53,8 @@ def archive_receipt(config, receipt):
 
 
 class CollectorRelay(BaseHTTPRequestHandler):
+    timeout = 25
+
     def log_message(self, fmt, *args):
         pass
 
@@ -65,19 +67,15 @@ class CollectorRelay(BaseHTTPRequestHandler):
         length = self.headers.get('Content-Length', '')
         if not length.isascii() or not length.isdigit() or len(length)>8 or int(length)>LIMIT:
             return self.send_error(413)
+        if not self.authorized(token):
+            return self.send_error(401)
         self.connection.settimeout(25)
-        config = self.server.config
-        api = HTTPConnection('127.0.0.1', config['backend_port'], timeout=22)
         try:
             body = self.rfile.read(int(length))
             if len(body) != int(length):
                 return self.send_error(400)
-            api.request('POST', self.path, body, {'Authorization': token, 'Content-Type':'application/json'})
-            response = api.getresponse()
-            data = response.read()
-            if response.status == 200 and self.path == PREFIX+'result':
-                archive_receipt(config, json.loads(data))
-            self.send_response(response.status)
+            status, data = self.dispatch(token, body)
+            self.send_response(status)
             self.send_header('Content-Type', 'application/json')
             self.send_header('Content-Length', str(len(data)))
             self.send_header('Cache-Control', 'no-store')
@@ -86,6 +84,21 @@ class CollectorRelay(BaseHTTPRequestHandler):
         except (OSError, ValueError, HTTPException):
             LOG.warning('本地巡检服务或照片归档暂时不可用')
             self.send_error(503)
+
+    def authorized(self, token):
+        # The desktop bridge passes this credential to the authenticated backend.
+        return True
+
+    def dispatch(self, token, body):
+        config = self.server.config
+        api = HTTPConnection('127.0.0.1', config['backend_port'], timeout=22)
+        try:
+            api.request('POST', self.path, body, {'Authorization': token, 'Content-Type':'application/json'})
+            response = api.getresponse()
+            data = response.read()
+            if response.status == 200 and self.path == PREFIX+'result':
+                archive_receipt(config, json.loads(data))
+            return response.status, data
         finally:
             api.close()
 

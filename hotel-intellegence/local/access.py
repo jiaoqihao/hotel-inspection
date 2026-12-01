@@ -106,6 +106,8 @@ def identity(request):
 
 def allowed(user, path, method):
     role = user["role"]
+    if path == "/api/hub-ssh" or path.startswith("/api/hub-ssh/"):
+        return role == "管理员"
     if path.startswith("/api/agent/"):
         return True
     if path in (

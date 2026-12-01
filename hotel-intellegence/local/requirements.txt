@@ -10,3 +10,4 @@ jsonschema==4.26.0
 Pillow==13.0.0
 mediapipe==0.10.35
 cryptography>=42,<50; sys_platform == "linux"
+asyncssh==2.22.0

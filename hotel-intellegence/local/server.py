@@ -114,7 +114,7 @@ def model_status():
 
 
 from local.patrol import Patrol, router as patrol_router
-from local import collector_api
+from local import collector_api, hub_ssh
 from local.vision_api import repair_gesture_times, submit_capture, submit_event
 
 
@@ -176,6 +176,10 @@ async def lifespan(app):
                     child.state.hotels = hotels
                     child.state.collector_tokens = {hotel: tokens[hotel]} if hotel in tokens else {}
                     child.state.patrol = scheduler
+                    hub = hub_ssh.HubConnection(hotel, ROOT, tokens.get(hotel), scheduler)
+                    child.state.hub_ssh = hub
+                    hub.start()
+                    stack.push_async_callback(hub.stop)
                     await stack.enter_async_context(business_workers(child))
                     app.state.workspaces[workspaces.key(hotel)] = child
             yield
@@ -187,6 +191,7 @@ async def lifespan(app):
 business = APIRouter()
 business.include_router(patrol_router)
 business.include_router(collector_api.router)
+business.include_router(hub_ssh.router)
 business.include_router(access.router)
 business.include_router(badge_archive.router(connection,edit_record))
 from local.phone_insights import router as phone_insights_router

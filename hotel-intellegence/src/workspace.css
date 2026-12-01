@@ -114,3 +114,12 @@
 .workspace-hotel { white-space: nowrap; display: inline-flex; align-items: center; gap: .45rem; font-size: .85rem; }
 .workspace-hotel select { width: auto; margin: 0; max-width: 12rem; font: inherit; color: inherit; }
 .hotel-directory { display: grid; gap: .7rem; }
+
+.hotel-ssh .ssh-body { padding: 1rem 1.25rem 1.25rem; display: grid; gap: .9rem; }
+.hotel-ssh .ssh-body p { margin: 0; overflow-wrap: anywhere; }
+.hotel-ssh fieldset { display: grid; gap: .7rem; margin: 0; padding: 0; border: 0; min-width: 0; }
+.hotel-ssh label { display: grid; gap: .25rem; }
+.hotel-ssh textarea { width: 100%; min-height: 4.2em; padding: .5rem .65rem; border: 1px solid var(--work-line); border-radius: 6px; resize: vertical; font: .82rem/1.45 monospace; overflow-wrap: anywhere; }
+@media (min-width: 961px) { .work-settings > .hotel-ssh { grid-row: span 2; } }
+.hotel-ssh .ssh-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.hotel-ssh button { justify-self: start; }
