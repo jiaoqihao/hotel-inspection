@@ -1,6 +1,6 @@
-# 单店服务器发布
+# 服务器发布
 
-GitHub Actions 对指向 main 的 PR 做类型检查、生产构建和隔离数据回归。合并到 main 后再次验证，并通过受限 SSH 密钥传送同一次构建生成的网页和 FastAPI 服务。可在 Actions 的 Verify and deploy 页面选择 main 重跑。部署目标、主机公钥和专用私钥分别配置在仓库 Secrets 的 QIJIAN_TARGET、QIJIAN_KNOWN_HOSTS、QIJIAN_DEPLOY_KEY 中。
+仅使用功能分支和 main，不使用 dev 分支。GitHub Actions 对指向 main 的 PR 做类型检查、生产构建和隔离数据回归。功能分支合并到 main 后再次验证，并自动通过受限 SSH 密钥传送同一次构建生成的网页和 FastAPI 服务。可在 Actions 的 Verify and deploy 页面选择 main 重跑。部署目标、主机公钥和专用私钥分别配置在仓库 Secrets 的 QIJIAN_TARGET、QIJIAN_KNOWN_HOSTS、QIJIAN_DEPLOY_KEY 中。
 
 Ubuntu 24.04 主机使用 Python 3.12、系统 pip、venv、rsync、flock 与用户级 systemd。安装 ops/qijian.service 到部署用户的 ~/.config/systemd/user，启用用户 linger 与该服务。将 ops/deploy.sh 安装到 ~/qijian/deploy.sh 并赋予执行权限。部署公钥在 authorized_keys 中使用 restrict 和指向该脚本的固定 command。服务器校验 40 位提交 SHA，串行解包到独立目录，按依赖文件散列复用虚拟环境。
 
@@ -14,8 +14,10 @@ Ubuntu 24.04 主机使用 Python 3.12、系统 pip、venv、rsync、flock 与用
 set -a
 . ~/qijian/config/service.env
 set +a
-venv/bin/python -m local.access manager 管理员
+venv/bin/python -m local.access manager 管理员 --hotel 001
 ```
+
+将 `001` 替换为已登记的目标酒店。账号按酒店独立创建；省略 `--hotel` 只会修改旧工作台账号，不会使该账号能够登录具名酒店。只有一家酒店时，网页首页直接进入该酒店登录页，登录菜单只显示已登记酒店。
 
 每次发布停服务后将业务数据备份至 ~/qijian/backups 并对 SQLite 副本执行完整性检查。模型单独保管。切换 current 后检查首页、健康接口、门店登录模式和匿名读取权限。检查失败时恢复对应的数据和上一版代码。生产服务日志由 journalctl --user -u qijian.service 提供，线上提交记录在 ~/qijian/current/REVISION。定期将已核验的备份转存到受限的外部存储并检查剩余空间。
 

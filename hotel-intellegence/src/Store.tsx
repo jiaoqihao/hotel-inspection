@@ -22,7 +22,7 @@ export function useHotel() { return useContext(HotelSession)?.hotel || ''; }
 
 function hotelUrl(session: Session, key: string) {
   const root = session.hotel ? '../../' : './';
-  return key ? root + 'hotels/' + key + '/' : root + '?legacy=1';
+  return root + 'hotels/' + key + '/';
 }
 
 export function HotelSelector() {
@@ -31,7 +31,7 @@ export function HotelSelector() {
   return <label className="workspace-hotel">当前酒店
     <select aria-label="切换酒店" value={session.hotels.find(h => h.name === session.hotel)?.key || ''}
       onChange={e => location.assign(hotelUrl(session, e.target.value))}>
-      <option value="">历史工作台</option>
+      {!session.hotel && <option value="" disabled>选择酒店</option>}
       {session.hotels.map(h => <option key={h.key} value={h.key}>{h.name}</option>)}
     </select>
   </label>;
@@ -49,6 +49,8 @@ export function Store({
     return request<Session>("api/session" + (report ? "?report=" + report : ""))
       .then(next => {
         if (next.reportHotel) location.replace(hotelUrl(next, next.reportHotel) + location.hash);
+        else if (next.hotels?.length === 1 && !next.hotel && !location.hash && !new URLSearchParams(location.search).has('legacy'))
+          location.replace(hotelUrl(next, next.hotels[0].key));
         else setState(next);
       })
       .catch((e) => setMessage(e.message));
@@ -74,8 +76,7 @@ export function Store({
   if (state?.hotels?.length && !state.hotel && !location.hash && !new URLSearchParams(location.search).has('legacy')) {
     return <main className="store-login"><section className="panel"><div className="login-body">
       <WorkHeading title="选择酒店" description="进入酒店工作台，查看本店巡检、录音与电话工单。" />
-      <div className="hotel-directory">{state.hotels.map(h => <a className="secondary" key={h.key} href={hotelUrl(state,h.key)}>{h.name}</a>)}
-        <a className="text-button" href={hotelUrl(state,'')}>打开历史工作台</a></div>
+      <div className="hotel-directory">{state.hotels.map(h => <a className="secondary" key={h.key} href={hotelUrl(state,h.key)}>{h.name}</a>)}</div>
     </div></section></main>;
   }
   if (state?.user) return <HotelSession.Provider value={state}>{children(state.user, state.store)}</HotelSession.Provider>;
