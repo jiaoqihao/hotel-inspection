@@ -35,7 +35,10 @@ export default function HotelSSH({token}: {token: string}) {
     return () => {active = false; clearTimeout(timer);};
   }, [hotel]);
 
-  if (!hotel) return null;
+  if (!hotel) return <section className="work-card hotel-ssh">
+    <header className="work-card-head"><Network size={19}/><h2>前台主机 SSH 连接</h2></header>
+    <div className="ssh-body"><p>请先在「酒店配置」中添加或进入酒店，再配置该店的前台主机连接。</p></div>
+  </section>;
   const dirty = !status?.endpoint || Object.keys(blank).some(k =>
     form[k as keyof Endpoint] !== status.endpoint?.[k as keyof Endpoint]);
   const locked = busy || !status || status.enabled;

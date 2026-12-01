@@ -20,7 +20,7 @@ from fastapi import APIRouter, FastAPI, File, Form, HTTPException, Query, Reques
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 import numpy as np
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 import requests
 import sherpa_onnx
 from starlette.concurrency import run_in_threadpool
@@ -149,6 +149,34 @@ async def business_workers(app):
 
 
 
+async def close_workspace(resources, hotel):
+    with workspaces.select(hotel):
+        await resources.aclose()
+
+
+async def attach_workspace(root, hotel):
+    resources = AsyncExitStack()
+    with workspaces.select(hotel):
+        try:
+            migrate_recordings()
+            child = build_app(hotel)
+            child.state.workspace_root = root
+            child.state.hotels = root.state.hotels
+            tokens = root.state.collector_tokens
+            child.state.collector_tokens = {hotel: tokens[hotel]} if hotel in tokens else {}
+            child.state.patrol = root.state.patrol
+            hub = hub_ssh.HubConnection(hotel, ROOT, tokens.get(hotel), root.state.patrol)
+            child.state.hub_ssh = hub
+            hub.start()
+            resources.push_async_callback(hub.stop)
+            await resources.enter_async_context(business_workers(child))
+        except BaseException:
+            await resources.aclose()
+            raise
+    root.state.workspace_stack.push_async_callback(close_workspace, resources, hotel)
+    root.state.workspaces[workspaces.key(hotel)] = child
+
+
 @asynccontextmanager
 async def lifespan(app):
     tokens = collector_api.configured_tokens()
@@ -164,24 +192,15 @@ async def lifespan(app):
     app.state.collector_tokens = tokens
     app.state.patrol = scheduler
     async with AsyncExitStack() as stack:
+        app.state.workspace_stack = stack
+        app.state.workspace_lock = asyncio.Lock()
         scheduler.start()
         stack.callback(scheduler.stop)
         await stack.enter_async_context(business_workers(app))
         app.state.hotels = hotels
         try:
             for hotel in hotels:
-                with workspaces.select(hotel):
-                    migrate_recordings()
-                    child = build_app(hotel)
-                    child.state.hotels = hotels
-                    child.state.collector_tokens = {hotel: tokens[hotel]} if hotel in tokens else {}
-                    child.state.patrol = scheduler
-                    hub = hub_ssh.HubConnection(hotel, ROOT, tokens.get(hotel), scheduler)
-                    child.state.hub_ssh = hub
-                    hub.start()
-                    stack.push_async_callback(hub.stop)
-                    await stack.enter_async_context(business_workers(child))
-                    app.state.workspaces[workspaces.key(hotel)] = child
+                await attach_workspace(app, hotel)
             yield
         finally:
             app.state.workspaces.clear()
@@ -201,6 +220,46 @@ business.include_router(desk_router)
 business.include_router(phone_insights_router)
 business.include_router(phone_reports_router)
 business.include_router(phone_router)
+
+
+class HotelSetup(BaseModel):
+    hotel: str = Field(min_length=1, max_length=80)
+    username: str = Field(min_length=1, max_length=100)
+    password: str = Field(min_length=12, max_length=512, repr=False)
+
+    @field_validator("hotel", "username")
+    @classmethod
+    def valid_name(cls, value):
+        if not value.strip() or value != value.strip() or not value.isprintable() or "://" in value:
+            raise ValueError("名称不能为空、含首尾空格或控制字符")
+        return value
+
+
+@business.post('/api/hotels')
+async def create_hotel(body: HotelSetup, request: Request):
+    user = access.identity(request)
+    if not user or user['role'] != '管理员' or 'hotel.agent_actor' in request.scope:
+        raise HTTPException(403, '只有管理员可以在设置页添加酒店')
+    root = request.app.state.workspace_root
+    async with root.state.workspace_lock:
+        folder = workspaces.directory(ROOT, body.hotel).resolve()
+        if folder.parent != (ROOT / 'hotels-v1').resolve():
+            raise HTTPException(409, '酒店数据目录不在当前运行目录内')
+        if body.hotel in root.state.hotels or folder.exists():
+            raise HTTPException(409, '该酒店已登记，请进入现有酒店；不会覆盖已有账号或数据')
+        folder.mkdir(parents=True)
+        try:
+            with workspaces.select(body.hotel):
+                migrate()
+                access.set_user(body.username, body.password, '管理员', '')
+            await attach_workspace(root, body.hotel)
+        except BaseException:
+            # Only this request's newly created hashed hotel directory is removed.
+            shutil.rmtree(folder)
+            raise
+        root.state.hotels.append(body.hotel)
+        root.state.hotels.sort()
+    return {'name': body.hotel, 'key': workspaces.key(body.hotel)}
 
 @business.get('/api/ping')
 def ping():
@@ -676,6 +735,7 @@ business.include_router(agent_router)
 def build_app(hotel=None):
     instance = FastAPI(title='栖鉴 · 酒店智能巡检与服务分析', lifespan=lifespan if hotel is None else None)
     instance.state.hotel = hotel
+    instance.state.workspace_root = instance
     instance.state.hotels = []
     sync = BadgeSync(connection, ingest_badge, queue_badge_analysis)
     instance.state.badge_sync = sync

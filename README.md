@@ -3,7 +3,7 @@
 
 应用目录为 `hotel-intellegence/`。Windows 安装依赖、构建网页、准备模型后，双击应用内的“启动栖鉴.cmd”访问本机工作台。已有运行数据位于 `%LOCALAPPDATA%\HotelVoice`。
 
-- [多酒店工作台：切换酒店、配置账号与接入数据](hotel-intellegence/多酒店工作台.md)
+- [酒店配置：本机与服务器统一设置、添加酒店及接入数据](docs/operations/hotels.md)
 - [本地运行说明](hotel-intellegence/本地运行说明.md)
 - [多酒店摄像头巡检：添加远程点位、定时抓拍和查看报告](hotel-intellegence/多酒店摄像头巡检.md)
 - [前台摄像头采集程序与服务器接入](hotel-intellegence/local/camera_collector/README.md)

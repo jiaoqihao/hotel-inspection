@@ -87,10 +87,11 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             for p, ops in server.app.openapi()["paths"].items()
             if p.startswith("/api/")
             and not p.startswith(("/api/agent/", "/api/session", "/api/hub-ssh"))
-            and p not in {"/api/ping", "/api/patrol/collector/claim", "/api/patrol/collector/result"}
+            and p not in {"/api/ping", "/api/hotels", "/api/patrol/collector/claim", "/api/patrol/collector/result"}
             for m in ops
         }
         self.assertEqual(routes, actual)
+        self.assertNotIn(("/api/hotels", "post"), routes)  # Hotel provisioning requires a human administrator.
         self.assertEqual((await self.client.get("/api/badge/devices")).status_code, 403)
         device = (await self.call("device_list"))["data"]["devices"][0]
         args = dict(
