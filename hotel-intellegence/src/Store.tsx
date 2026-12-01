@@ -19,20 +19,22 @@ type Hotel = { name: string; key: string };
 type Session = { user: User | null; store: boolean; hotel: string | null; reportHotel?: string | null; hotels: Hotel[] };
 const HotelSession = createContext<Session | null>(null);
 export function useHotel() { return useContext(HotelSession)?.hotel || ''; }
+export function useHotelSession() { return useContext(HotelSession); }
 
-function hotelUrl(session: Session, key: string) {
+export function hotelUrl(session: Session, key: string) {
   const root = session.hotel ? '../../' : './';
   return root + 'hotels/' + key + '/';
 }
 
 export function HotelSelector() {
   const session = useContext(HotelSession);
-  if (!session?.hotels?.length) return null;
+  if (!session) return null;
+  const hotels = session.hotels || [];
   return <label className="workspace-hotel">当前酒店
-    <select aria-label="切换酒店" value={session.hotels.find(h => h.name === session.hotel)?.key || ''}
+    <select aria-label="切换酒店" disabled={!hotels.length} value={hotels.find(h => h.name === session.hotel)?.key || ''}
       onChange={e => location.assign(hotelUrl(session, e.target.value))}>
-      {!session.hotel && <option value="" disabled>选择酒店</option>}
-      {session.hotels.map(h => <option key={h.key} value={h.key}>{h.name}</option>)}
+      {!session.hotel && <option value="" disabled>{hotels.length ? '选择酒店' : '尚未配置酒店'}</option>}
+      {hotels.map(h => <option key={h.key} value={h.key}>{h.name}</option>)}
     </select>
   </label>;
 }

@@ -10,6 +10,7 @@ import './style.css';
 import './platform.css';
 import Phone from './Phone';
 import HotelSSH from './HotelSSH';
+import HotelConfiguration from './HotelConfiguration';
 import {Overview, Store, type User, request, HotelSelector} from './Store';
 import Vision from './Vision';
 import Patrol from './Patrol';
@@ -79,7 +80,7 @@ function App({user,store}:{user:User;store:boolean}){
   const [reviewNote,setReviewNote]=useState('');
   const [pendingBadge,setPendingBadge]=useState(false);
   const [cameraFilter,setCameraFilter]=useState(false);
-  const [page,setPage]=useState(/^#ai(?:$|\/)/.test(location.hash) ? 'ai' : phone && /^#phone(?:$|[/?])/.test(window.location.hash) ? 'phone' : quality && window.location.hash.startsWith('#vision') ? 'vision' : quality && window.location.hash==='#patrol'?'patrol':quality && window.location.hash==='#badge'?'badge':'dashboard');
+  const [page,setPage]=useState(supervise && location.hash==='#settings' ? 'settings' : /^#ai(?:$|\/)/.test(location.hash) ? 'ai' : phone && /^#phone(?:$|[/?])/.test(window.location.hash) ? 'phone' : quality && window.location.hash.startsWith('#vision') ? 'vision' : quality && window.location.hash==='#patrol'?'patrol':quality && window.location.hash==='#badge'?'badge':'dashboard');
   useEffect(()=>{
     if(page==='ai'&&!/^#ai(?:$|\/)/.test(location.hash)) history.replaceState(null,'','#ai');
     if(page!=='ai'&&/^#ai(?:$|\/)/.test(location.hash)) history.replaceState(null,'',location.pathname+location.search);
@@ -259,7 +260,7 @@ function App({user,store}:{user:User;store:boolean}){
   const hasMoreActions=(supervise&&!!selected?.report)||(canManageAudio&&(supervise||health?.diarization));
   return <div className="app-shell">
     <aside className="sidebar"><div className="brand"><span className="brand-mark inn-mark" aria-hidden="true"><i/><i/><i/></span><div><strong>栖鉴</strong><small>酒店智能巡检与服务分析</small></div></div><nav>{navs.filter(n=>!(['vision','badge'].includes(n.id)&&!quality)&&!(n.id==='phone'&&!phone)&&!(n.id==='settings'&&!supervise)).map(n=><button key={n.id} aria-current={activeModule===n.id?'page':undefined} className={activeModule===n.id?'nav-item active':'nav-item'} onClick={()=>{setPendingBadge(false);setCameraFilter(false);setPage(n.id)}}><Icon name={n.icon}/>{n.name}</button>)}</nav><div className="sidebar-bottom"><p>{user.name} · {user.role}</p>{store&&<button onClick={async()=>{await request('api/session/logout',{method:'POST'});location.reload()}}>退出登录</button>}</div></aside>
-    <div className="main-shell"><header className="topbar"><div className="breadcrumb">酒店质检 <span>/</span> <strong>{[...navs,{id:'import',name:'导入录音'},{id:'customers',name:'客户档案'},{id:'records',name:'挂牌与胸牌录音档案'},{id:'wecom',name:'企微连接'},{id:'standards',name:'服务标准'},{id:'tasks',name:'改进待办'},{id:'patrol',name:'摄像头巡检'},{id:'duty',name:'电话值班'},{id:'phone-report',name:'电话运营分析'},{id:'pending',name:'待确认电话事项'},{id:'overdue',name:'超时工单'}].find(n=>n.id===page)?.name}</strong></div><div className="top-right"><HotelSelector/><span className={`connection ${connected?'':'offline'}`}><i/>{connected?'本地服务已连接':'正在连接本地服务'}</span><span className="top-divider"/><span className="today">{new Date().toLocaleDateString('zh-CN',{month:'long',day:'numeric',weekday:'long'})}</span></div></header>
+    <div className="main-shell"><header className="topbar"><div className="breadcrumb">酒店质检 <span>/</span> <strong>{[...navs,{id:'import',name:'导入录音'},{id:'customers',name:'客户档案'},{id:'records',name:'挂牌与胸牌录音档案'},{id:'wecom',name:'企微连接'},{id:'standards',name:'服务标准'},{id:'tasks',name:'改进待办'},{id:'patrol',name:'摄像头巡检'},{id:'duty',name:'电话值班'},{id:'phone-report',name:'电话运营分析'},{id:'pending',name:'待确认电话事项'},{id:'overdue',name:'超时工单'}].find(n=>n.id===page)?.name}</strong></div><div className="top-right"><HotelSelector/><span className={`connection ${connected?'':'offline'}`}><i/>{connected?'服务已连接':'正在连接服务'}</span><span className="top-divider"/><span className="today">{new Date().toLocaleDateString('zh-CN',{month:'long',day:'numeric',weekday:'long'})}</span></div></header>
     <main>
       {page==='ai'&&<Agent token={health?.token||''}/>}
       {(page==='dashboard'||page==='reports')&&<Overview quality={quality} phone={phone} phoneReport={phone&&!['部门员工','质检员'].includes(user.role)} report={page==='reports'} navigate={target=>{
@@ -286,7 +287,8 @@ function App({user,store}:{user:User;store:boolean}){
       {page==='tasks'&&<><section className="page-heading"><div><h1>改进待办</h1></div><Tag tone="green">{tasks.filter(t=>!t.task.done).length} 项待跟进</Tag></section>{badgeFilters}<section className="panel tasks-panel">{tasks.length?tasks.map(({record:r,task:t,index})=><div className={`task-row ${t.done?'completed':''}`} key={r.id+index}><input type="checkbox" checked={!!t.done} onChange={e=>task(r,index,e.target.checked)} aria-label={`完成 ${t.title}`}/><div><strong>{t.feedback?.at(-1)?.value||t.title}</strong><p>负责人：{t.owner} · 截止时间：{t.due}</p><button className="text-button" onClick={()=>open(r)}>{r.filename}</button></div><Tag>{t.done?'已完成':'待处理'}</Tag></div>):<div className="empty vf-empty"><span className="empty-icon"><Icon name="check" size={24}/></span><strong>暂无待办事项</strong><p>当前筛选范围内没有待跟进的服务事项。</p><button className="text-button" onClick={()=>setPage('records')}>查看录音档案</button></div>}</section></>}
       {page==='standards'&&<><section className="page-heading"><div><div className="eyebrow">REVIEW FRAMEWORK</div><h1>服务标准</h1><p>当前内置检查范围 · 适用于试点复盘，正式考核前需校准。</p></div></section>{supervise&&<ScriptRules admin={user.role==='管理员'} api={api}/>}<div className="standard-grid">{[{title:'餐厅服务',icon:'book',items:['迎宾与人数询问','忌口、过敏等需求询问','菜品介绍与推荐理由','订单内容复核','问题回应与处理承诺']},{title:'销售沟通',icon:'check',items:['需求、预算与时间','客户顾虑及回应','竞品提及的原话','约定的下一步','有证据的标签建议']},{title:'会议',icon:'file',items:['议题与讨论摘要','明确决策与建议的区分','责任人与截止时间','待办事项提取','分歧和待确认事项']}].map(s=><section className="panel standard-card" key={s.title}><span className="standard-icon"><Icon name={s.icon} size={24}/></span><h2>{s.title}</h2><ul>{s.items.map(i=><li key={i}><Icon name="check" size={16}/>{i}</li>)}</ul></section>)}</div><section className="principles panel"><h2>如何理解检查结果</h2><div><p><Tag tone="green">观察到</Tag>在录音里找到明确表达；是否由指定员工说出仍需复核。</p><p><Tag tone="amber">待复核</Tag>存在相关线索，需要回听或确认后续处理。</p><p><Tag>无法判断</Tag>缺少可靠信息，不因未录到而判定未服务。</p></div><div className="inline-notice"><Icon name="warning" size={18}/>不自动给员工打分。声纹用于本段录音内分组；未登记姓名声纹，不自动将标签写入 PMS。</div></section></>}
       {page==='settings'&&<div className="work-page">
-        <WorkHeading title="系统设置" description="查看本机分析服务、模型与数据保存位置。"/>
+        <WorkHeading title="系统设置" description="管理酒店、前台主机连接、模型与数据存储。"/>
+        <HotelConfiguration token={health?.token || ''} />
         <div className="work-settings">
           {user.role==='管理员' && <HotelSSH token={health?.token || ''} />}
           <section className="work-card"><header className="work-card-head"><HardDrive size={19}/><h2>模型运行状态</h2></header>
@@ -301,8 +303,8 @@ function App({user,store}:{user:User;store:boolean}){
             <p className="work-card-note">胸牌与挂牌使用服务器环境变量 DEEPSEEK_API_KEY。分析失败后可从已有转写重试。</p>
           </section>
           <section className="work-card"><header className="work-card-head"><Database size={19}/><h2>数据与隐私</h2></header>
-            <div className="work-storage"><h3>本机保存位置</h3><code>{health?.storage||'正在获取存储目录…'}</code>
-              <p>录音、转写、报告和待办保存在本机。可在录音详情导出记录，删除后无法恢复。</p></div>
+            <div className="work-storage"><h3>数据保存位置</h3><code>{health?.storage||'正在获取存储目录…'}</code>
+              <p>录音、转写、报告和待办保存在当前运行环境。本机与服务器的数据分别管理。可在录音详情导出记录，删除后无法恢复。</p></div>
             <p className="work-card-note"><Icon name="shield" size={15}/>{store?'店内多人登录':'本机模式'}</p>
           </section>
         </div>

@@ -7,7 +7,7 @@ from pathlib import Path
 import tempfile
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 import wave
 
 from fastapi.testclient import TestClient
@@ -57,6 +57,74 @@ class WorkspaceTests(unittest.TestCase):
 
     def login(self, base):
         self.client.post(base + "session/login", json={"name":"合成经理", "password":"test-hotel-password"}).raise_for_status()
+
+    def test_create_hotel_is_ready_isolated_and_persistent(self):
+        name = "测试新酒店"
+        body = dict(hotel=name, username="new-manager", password="new-hotel-password")
+        response = self.client.post(self.a + "hotels", json=body)
+        self.assertEqual(response.status_code, 200, response.text)
+        base = "/hotels/" + response.json()["key"] + "/api/"
+        self.assertEqual(self.client.get(base + "records").status_code, 401)
+        self.assertEqual(self.client.post(base + "session/login", json={"name":"合成经理", "password":"test-hotel-password"}).status_code, 401)
+        self.client.post(base + "session/login", json={"name":body["username"], "password":body["password"]}).raise_for_status()
+        session = self.client.get(base + "session").json()
+        self.assertEqual((session["hotel"], session["user"]["role"]), (name, "管理员"))
+        for suffix in ("records", "phone/calls", "vision/jobs"):
+            self.assertEqual(self.client.get(base + suffix).json(), [])
+        self.assertEqual(self.client.get(base + "hub-ssh").json()["state"], "已断开")
+        self.assertEqual(self.client.post(self.a + "hotels", json=body).status_code, 409)
+        # Duplicate creation must not replace an account or its password.
+        self.assertEqual(self.client.post(self.a + "hotels", json={**body, "password":"different-password"}).status_code, 409)
+        self.client.post(base + "session/login", json={"name":body["username"], "password":body["password"]}).raise_for_status()
+        self.login("/api/")
+        self.assertEqual([r["id"] for r in self.client.get("/api/records").json()], ["legacy"])
+        self.assertIn(name, platform_db.registered_hotels(self.root))
+        self.assertIn(name, [h["name"] for h in self.client.get(self.b + "session").json()["hotels"]])
+        self.client.__exit__(None, None, None)
+        with TestClient(server.app, base_url=access.ORIGIN, headers={"Origin":access.ORIGIN}) as restarted:
+            restarted.post(base + "session/login", json={"name":body["username"], "password":body["password"]}).raise_for_status()
+            self.assertEqual(restarted.get(base + "session").json()["hotel"], name)
+
+    def test_hotel_creation_requires_human_admin_and_valid_input(self):
+        body = dict(hotel="测试新酒店", username="new-manager", password="new-hotel-password")
+        self.assertEqual(self.client.post(self.b + "hotels", json=body).status_code, 401)
+        with workspaces.select(self.names[0]):
+            access.set_user("测试经理", "test-hotel-password", "经理", "")
+        self.client.post(self.a + "session/login", json={"name":"测试经理", "password":"test-hotel-password"}).raise_for_status()
+        self.assertEqual(self.client.post(self.a + "hotels", json=body).status_code, 403)
+        self.login(self.a)
+        for field, value in [("hotel", ""), ("hotel", " 含空格"), ("hotel", "x"*81),
+                             ("hotel", "https://example.invalid"), ("username", " "), ("password", "short")]:
+            self.assertEqual(self.client.post(self.a + "hotels", json={**body, field:value}).status_code, 422)
+        self.assertNotIn(body["hotel"], platform_db.registered_hotels(self.root))
+        from starlette.requests import Request
+        request = Request({"type":"http", "app":server.app, "headers":[],
+                           "hotel.agent_actor":{"name":"合成经理", "role":"管理员"}})
+        with self.assertRaisesRegex(Exception, "只有管理员"):
+            import asyncio
+            asyncio.run(server.create_hotel(server.HotelSetup(**body), request))
+
+    def test_local_hotel_setup_uses_same_workflow_and_preserves_records(self):
+        with patch.object(access, "STORE", False):
+            self.client.base_url = "http://127.0.0.1:8765"
+            self.client.headers["Origin"] = "http://127.0.0.1:8765"
+            body = dict(hotel="本机测试酒店", username="manager", password="local-test-password")
+            self.assertEqual(self.client.post("/api/hotels", json=body).status_code, 403)
+            response = self.client.post("/api/hotels", json=body, headers={"x-local-token":server.TOKEN})
+            self.assertEqual(response.status_code, 200, response.text)
+            base = "/hotels/" + response.json()["key"] + "/api/"
+            self.assertEqual(self.client.get(base + "session").json()["hotel"], body["hotel"])
+            self.assertEqual(self.client.get(base + "records").json(), [])
+            self.assertEqual([r["id"] for r in self.client.get("/api/records").json()], ["legacy"])
+
+    def test_failed_creation_does_not_leave_a_registered_hotel(self):
+        body = dict(hotel="测试启动失败酒店", username="manager", password="test-hotel-password")
+        with patch.object(server, "attach_workspace", new=AsyncMock(side_effect=RuntimeError("synthetic startup failure"))):
+            with self.assertRaisesRegex(RuntimeError, "synthetic startup failure"):
+                self.client.post(self.a + "hotels", json=body)
+        self.assertFalse(workspaces.directory(self.root, body["hotel"]).exists())
+        self.assertNotIn(body["hotel"], server.app.state.hotels)
+        self.assertEqual(self.client.post(self.a + "hotels", json=body).status_code, 200)
 
     def test_sessions_media_and_assistant(self):
         self.assertEqual(platform_db.registered_hotels(self.root), set(self.names))
