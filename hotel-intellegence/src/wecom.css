@@ -107,6 +107,25 @@
   color: #52665d;
   margin-top: 5px;
 }
+.wc-entry-list {
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  overscroll-behavior-y: contain;
+}
+.wc-entry-list::-webkit-scrollbar {
+  width: 8px;
+}
+.wc-entry-list::-webkit-scrollbar-track {
+  background: #edf2ee;
+}
+.wc-entry-list::-webkit-scrollbar-thumb {
+  background: #809b8d;
+  border-radius: 4px;
+}
+.wc-entry-list:focus-visible {
+  outline: 2px solid #236452;
+  outline-offset: 2px;
+}
 .wc-evidence .wc-actions {
   margin-top: 10px;
 }

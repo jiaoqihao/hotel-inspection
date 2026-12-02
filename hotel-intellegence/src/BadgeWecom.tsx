@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { base as voiceBase, type Api } from './BadgeScripts';
 import { request } from './Store';
 import type { WecomChannel } from './Wecom';
@@ -149,6 +149,25 @@ function Evidence({
       {error && <p role="alert">{error}</p>}
     </details>
   );
+}
+
+function ScrollList({ label, children }: { label: string; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const list = ref.current!;
+    const rows = Array.from(list.children).slice(0, 5);
+    const resize = () => {
+      list.style.maxHeight = list.children.length > 5
+        ? `${rows.reduce((height, row) => height + row.getBoundingClientRect().height, 0)}px`
+        : '';
+    };
+    resize();
+    const observer = new ResizeObserver(resize);
+    observer.observe(list);
+    rows.forEach((row) => observer.observe(row));
+    return () => observer.disconnect();
+  }, [children]);
+  return <div className="wc-entry-list" ref={ref} role="region" aria-label={label} tabIndex={0}>{children}</div>;
 }
 
 function Entries({ title, items, listen }: { title: string; items: Entry[]; listen: Listen }) {
@@ -416,10 +435,10 @@ export default function BadgeWecom({
               {report.undated > 0 && <p>另有 {report.undated} 条缺少时间，未计入本日。</p>}
               <p>{Object.entries(report.categories || report.reviews || {}).map(([name,count]) => `${name} ${count}`).join(' · ')}</p>
               {[['重要发现',report.events],['待办事项',report.tasks]].map(([label,rows]) => <section key={label as string}>
-                <h3>{label as string}</h3>{(rows as Entry[]).length ? (rows as Entry[]).map((row,i) => <div className="wc-rule" key={i}>
+                <h3>{label as string}</h3>{(rows as Entry[]).length ? <ScrollList label={label as string}>{(rows as Entry[]).map((row,i) => <div className="wc-rule" key={i}>
                   <div><strong>{row.title}</strong><small>{[row.point,row.result,row.state].filter(Boolean).join(' · ')}</small></div>
                   <a className="text-button" href={channel==='camera'?'#vision/'+row.record:'#phone/'+row.record}>查看来源</a>
-                </div>) : <p>暂无有据可查的条目。</p>}
+                </div>)}</ScrollList> : <p>暂无有据可查的条目。</p>}
               </section>)}
               <p>仅汇总当日记录及其关联事项；已标误报、测试记录和已关闭工单不纳入待办。</p>
             </>}

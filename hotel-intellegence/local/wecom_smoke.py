@@ -81,14 +81,15 @@ def verify(directory, screenshot=False):
             folder.mkdir()
             vision_api.save(folder, dict(id=camera_id, filename="合成巡检测试", created=DAY+"T10:00:00+08:00",
                 scene="公区卫生", state="已完成", review="待整改", hotel="", test=False,
-                groups=[dict(findings=[dict(name="地面垃圾", status="发现异常")])]))
+                groups=[dict(findings=[dict(name=f"合成发现 {i+1}" + ("：较长内容换行后仍应完整显示"*5 if i==1 else ""),
+                    status="发现异常") for i in range(7)])]))
             with platform_db.database() as db:
                 db.execute("""INSERT INTO calls(id,source,external_id,caller,callee,started,room,direction,
                     filename,stored,duration,test,status,revision,category,summary)
                     VALUES(?,'manual','synthetic-phone','','',?,'','呼入','合成电话测试','',5,0,'已转写',1,'客需','合成送物需求')""",
                     ("b"*32, DAY+"T11:00:00+08:00"))
             with sync_playwright() as pw:
-                browser = pw.chromium.launch(channel="msedge")
+                browser = pw.chromium.launch(channel="msedge", ignore_default_args=["--hide-scrollbars"])
                 page = browser.new_page(viewport={"width": 1440, "height": 980})
                 page.route(base + "/**", lambda r: r.continue_(url=r.request.url.replace(base, upstream, 1)))
                 page.goto(base)
@@ -98,6 +99,20 @@ def verify(directory, screenshot=False):
 
                 def b(name):
                     return page.get_by_role("button", name=name, exact=True)
+
+                def check_scroll_lists():
+                    for label in ("重要发现", "待办事项"):
+                        region = page.get_by_role("region", name=label, exact=True)
+                        expect(region.locator(':scope > .wc-rule')).to_have_count(7)
+                        assert region.evaluate("""el => {
+                            const rows = [...el.children];
+                            const firstFive = rows.slice(0,5).reduce((sum,row) => sum+row.getBoundingClientRect().height,0);
+                            return Math.abs(el.clientHeight-firstFive)<1 && el.scrollHeight>el.clientHeight;
+                        }"""), label
+                        region.evaluate('el => el.scrollTop = el.scrollHeight')
+                        assert region.evaluate("""el => el.lastElementChild.getBoundingClientRect().bottom
+                            <= el.getBoundingClientRect().bottom+1"""), label
+                        region.evaluate('el => el.scrollTop = 0')
 
                 b("挂牌与胸牌语音").click()
                 b("TEST-WECOM").click()
@@ -145,6 +160,7 @@ def verify(directory, screenshot=False):
                 types.get_by_role("button", name="摄像头巡检", exact=False).click()
                 expect(page.get_by_label("数据日期")).to_have_value(DAY)
                 expect(page.get_by_text("1 条正式记录 · 已分析 1", exact=False)).to_be_visible()
+                check_scroll_lists()
                 expect(page.get_by_text("自动发送已关闭")).to_be_visible()
                 page.get_by_label("群 Webhook").fill(TEST_HOOK)
                 page.get_by_label("北京时间", exact=False).fill("10:15")
@@ -178,11 +194,16 @@ def verify(directory, screenshot=False):
                     path.parent.mkdir(exist_ok=True)
                     page.screenshot(path=str(path))
                 page.set_viewport_size({"width": 390, "height": 850})
+                check_scroll_lists()
                 expect(b("企微推送")).to_be_visible()
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                if screenshot:
+                    page.set_viewport_size({"width": 1440, "height": 980})
+                    card = page.locator('.wc-card').filter(has=page.get_by_label('数据日期'))
+                    card.screenshot(path=str(path.with_name('wecom-five-rows.png')))
                 browser.close()
             print(
-                "PASS independent camera/voice/phone settings, DeepSeek mock previews, three mock deliveries, legacy settings, voice review/playback and mobile layout"
+                "PASS independent camera/voice/phone settings, DeepSeek mock previews, three mock deliveries, legacy settings, voice review/playback, five-row scrolling and mobile layout"
             )
         finally:
             service.should_exit = True
