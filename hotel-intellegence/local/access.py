@@ -121,8 +121,8 @@ def allowed(user, path, method):
         "/api/ping",
     ):
         return True
-    if path.startswith("/api/badge/wecom/"):
-        if method == "GET" or path.startswith("/api/badge/wecom/reviews/") or path in ("/api/badge/wecom/prepare","/api/badge/wecom/message-preview"):
+    if path.startswith(("/api/badge/wecom/", "/api/wecom/")):
+        if method == "GET" or "/reviews/" in path or path.endswith(("/prepare", "/message-preview")):
             return role in SUPERVISORS
         return role == "管理员"
     if path.startswith("/api/badge/devices"):

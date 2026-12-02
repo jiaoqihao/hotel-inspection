@@ -226,6 +226,64 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(server.record("sample")["id"], "sample")
 
+    async def test_wecom_channels_configure_preview_and_send(self):
+        from local.badge_scripts import local_day
+        from datetime import timedelta
+
+        day = (local_day() - timedelta(days=1)).isoformat()
+        staged = await self.client.post("/api/agent/secrets", json={
+            "value": "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=synthetic-agent-only"})
+        staged.raise_for_status()
+        secret = staged.json()["id"]
+        sections = {"findings": ["合成测试：暂无发现"], "tasks": ["合成测试：暂无待办"],
+                    "notes": ["合成测试数据"]}
+        with (patch("local.wecom_api.post_text", return_value=("已发送", "", False)) as post,
+              patch("local.wecom_daily.request_json", return_value=sections),
+              patch("local.badge_daily.checked_text", side_effect=lambda value: value)):
+            for channel in ("camera", "voice", "phone"):
+                with self.subTest(channel=channel):
+                    prefix = "wecom_" + channel + "_"
+                    pending = await self.call(prefix + "configure", {"body": {
+                        "webhook": secret, "clock": "08:30", "enabled": False,
+                        "instructions": "合成测试：优先列待办"}})
+                    self.assertEqual(pending["state"], "pending")
+                    before = await self.call(prefix + "settings")
+                    self.assertFalse(before["data"]["configured"])
+                    decision = "/api/agent/calls/" + pending["call"] + "/decision"
+                    self.assertEqual((await self.other.post(decision, json={"accept": True})).status_code, 404)
+                    saved = (await self.client.post(decision, json={"accept": True})).json()
+                    self.assertEqual(saved["state"], "done", saved)
+                    self.assertEqual(saved["data"]["clock"], "08:30")
+                    self.assertEqual(saved["data"]["instructions"], "合成测试：优先列待办")
+                    self.assertNotIn("synthetic-agent-only", json.dumps(saved))
+                    preview = await self.call(prefix + "preview", {"day": day})
+                    self.assertEqual(preview["state"], "done", preview)
+                    edited = await self.call(prefix + "message_preview", {"body": {"day": day}})
+                    self.assertEqual(edited["state"], "done", edited)
+                    self.assertTrue(edited["data"]["parts"])
+                    calls = post.call_count
+                    pending = await self.call(prefix + "test")
+                    self.assertEqual(pending["state"], "pending")
+                    self.assertEqual(post.call_count, calls)
+                    tested = (await self.client.post("/api/agent/calls/" + pending["call"] + "/decision",
+                                                     json={"accept": True})).json()
+                    self.assertEqual(tested["state"], "done", tested)
+                    self.assertEqual(post.call_count, calls + 1)
+                    request_key = uid()
+                    pending = await self.call(prefix + "send", {"body": {"day": day}}, request_key)
+                    self.assertEqual(pending["state"], "pending")
+                    self.assertEqual((await self.call(prefix + "history"))["data"], [])
+                    decision = "/api/agent/calls/" + pending["call"] + "/decision"
+                    sent = (await self.client.post(decision, json={"accept": True})).json()
+                    self.assertEqual(sent["state"], "done", sent)
+                    self.assertEqual((await self.client.post(decision, json={"accept": True})).json()["state"], "done")
+                    self.assertEqual((await self.call(prefix + "send", {"body": {"day": day}}, request_key))["call"], pending["call"])
+                    history = await self.call(prefix + "history")
+                    self.assertEqual(len(history["data"]), 1)
+                    self.assertEqual(history["data"][0]["state"], "待生成")
+            with server.connection() as db:
+                self.assertEqual(db.execute("SELECT count(DISTINCT channel) FROM badge_wecom_runs").fetchone()[0], 3)
+
     async def test_stream_run_and_reconnect(self):
         result = {
             "role": "assistant",

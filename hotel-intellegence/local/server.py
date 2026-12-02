@@ -745,6 +745,8 @@ def build_app(hotel=None):
     instance.include_router(sync.router())
     instance.include_router(sync.directory.router())
     instance.include_router(wecom_api.router(instance.state.delivery))
+    for channel in ("camera", "voice", "phone"):
+        instance.include_router(wecom_api.router(instance.state.delivery, channel, "/api/wecom/" + channel))
     if FRONTEND.exists():
         instance.mount('/', StaticFiles(directory=FRONTEND, html=True), name='frontend')
     return instance

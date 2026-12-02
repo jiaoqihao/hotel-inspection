@@ -59,6 +59,10 @@ class WecomTests(unittest.TestCase):
                 "INSERT INTO badge_devices(id,app,number,source,test) VALUES(1,'fixture','TEST','胸牌',0)"
             )
         self.worker = Delivery(self.connection, self.edit_record)
+        model = patch("local.wecom_daily.request_json", return_value={
+            "findings": ["暂无有据可查的事件"], "tasks": ["请复核当日待办"], "notes": ["合成测试日报"]})
+        model.start()
+        self.addCleanup(model.stop)
         app = FastAPI()
         app.include_router(wecom_api.router(self.worker))
         self.client = TestClient(app, base_url="http://127.0.0.1:8765/api/badge/wecom/")
@@ -178,7 +182,9 @@ class WecomTests(unittest.TestCase):
             )
         self.add(sample())
         rid = self.worker.enqueue(DAY)
-        with patch("local.badge_daily.checked_text", return_value="仅脱敏摘要"):
+        with (patch("local.badge_daily.checked_text", return_value="仅脱敏摘要" * 5),
+              patch("local.wecom_daily.request_json", return_value={
+                  k: ["脱敏条目"] * 20 for k in ("findings", "tasks", "notes")})):
             self.worker.tick()
         parts = self.client.get("history/" + str(rid)).json()["parts"]
         self.assertGreater(len(parts), 1)

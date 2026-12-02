@@ -10,7 +10,8 @@ import time
 
 import requests
 from fastapi import HTTPException
-from local import badge_daily, badge_scripts
+from local import badge_scripts, wecom_daily
+from local.badge_analysis import AnalysisError
 from local.patrol import protect
 
 HOOK = re.compile(r"https://qyapi\.weixin\.qq\.com/cgi-bin/webhook/send\?key=[A-Za-z0-9_-]{8,128}")
@@ -82,16 +83,16 @@ class Delivery:
                 LOG.error("企业微信日报任务稍后重试")
             self.stop.wait(4)
 
-    def enqueue(self, day, update=False, automatic=False, previous=None):
+    def enqueue(self, day, update=False, automatic=False, previous=None, channel="voice"):
         with self.connection() as db:
             db.execute("BEGIN IMMEDIATE")
-            cfg = db.execute("SELECT * FROM badge_wecom_config").fetchone()
+            cfg = db.execute("SELECT * FROM badge_wecom_config WHERE channel=?", (channel,)).fetchone()
             if not cfg["secret"] or automatic and not cfg["enabled"]:
                 if automatic:
                     return
                 raise HTTPException(409, "请先保存企业微信群 Webhook")
             last = db.execute(
-                "SELECT * FROM badge_wecom_runs WHERE day=? ORDER BY revision DESC LIMIT 1", (day,)
+                "SELECT * FROM badge_wecom_runs WHERE channel=? AND day=? ORDER BY revision DESC LIMIT 1", (channel, day)
             ).fetchone()
             if last and (
                 not update or last["state"] in ACTIVE or previous is not None and previous != last["revision"]
@@ -99,9 +100,9 @@ class Delivery:
                 return last["id"]
             version = last["revision"] + 1 if last else 1
             return db.execute(
-                """INSERT INTO badge_wecom_runs(day,revision,snapshot,parts,state,updated)
-                                 VALUES(?,?,'{}','[]','待生成',?)""",
-                (day, version, now_text()),
+                """INSERT INTO badge_wecom_runs(channel,day,revision,snapshot,parts,state,updated)
+                                 VALUES(?,?,?,'{}','[]','待生成',?)""",
+                (channel, day, version, now_text()),
             ).lastrowid
 
     def prepare(self, day):
@@ -123,9 +124,10 @@ class Delivery:
     def tick(self):
         now = datetime.now(badge_scripts.BEIJING)
         with self.connection() as db:
-            config = db.execute("SELECT enabled,clock FROM badge_wecom_config").fetchone()
-        if config["enabled"] and now.strftime("%H:%M") >= config["clock"]:
-            self.enqueue((now.date() - timedelta(days=1)).isoformat(), automatic=True)
+            configs = db.execute("SELECT channel,enabled,clock FROM badge_wecom_config").fetchall()
+        for config in configs:
+            if config["enabled"] and now.strftime("%H:%M") >= config["clock"]:
+                self.enqueue((now.date() - timedelta(days=1)).isoformat(), automatic=True, channel=config["channel"])
         with self.connection() as db:
             db.execute("BEGIN IMMEDIATE")
             row = db.execute(
@@ -142,13 +144,16 @@ class Delivery:
             )
         if building:
             try:
-                self.prepare(row["day"])
+                if row["channel"] == "voice":
+                    self.prepare(row["day"])
                 if self.stop.is_set():
                     return
                 with self.connection() as db:
                     db.execute("BEGIN")
-                    snapshot = badge_daily.report(db, row["day"])
-                parts = badge_daily.outbound(snapshot, row["revision"])
+                    snapshot = wecom_daily.report(db, row["day"], row["channel"])
+                    instructions = db.execute("SELECT instructions FROM badge_wecom_config WHERE channel=?",
+                                              (row["channel"],)).fetchone()[0]
+                parts = wecom_daily.outbound(snapshot, row["revision"], instructions)
                 with self.connection() as db:
                     db.execute(
                         """UPDATE badge_wecom_runs SET snapshot=?,parts=?,state='待发送',updated=?
@@ -160,11 +165,12 @@ class Delivery:
                             row["id"],
                         ),
                     )
-            except Exception:
+            except Exception as exc:
+                info = str(exc) if isinstance(exc, AnalysisError) else "日报生成失败，请检查分析服务后重试"
                 with self.connection() as db:
                     db.execute(
-                        "UPDATE badge_wecom_runs SET state='生成失败',info='请检查本机分析服务后重试' WHERE id=? AND state='生成中'",
-                        (row["id"],),
+                        "UPDATE badge_wecom_runs SET state='生成失败',info=?,updated=? WHERE id=? AND state='生成中'",
+                        (info, now_text(), row["id"]),
                     )
             return
         with self.destination_lock:
@@ -172,7 +178,7 @@ class Delivery:
                 active = db.execute("SELECT state FROM badge_wecom_runs WHERE id=?", (row["id"],)).fetchone()
                 if active[0] != "发送中":
                     return
-                secret = db.execute("SELECT secret FROM badge_wecom_config").fetchone()[0]
+                secret = db.execute("SELECT secret FROM badge_wecom_config WHERE channel=?", (row["channel"],)).fetchone()[0]
             parts = json.loads(row["parts"])
             state, info, retry = post_text(secret, parts[row["sent"]])
             sent, attempts, retry_at = row["sent"], row["attempts"], 0
@@ -192,10 +198,10 @@ class Delivery:
                     (state, info, sent, attempts, retry_at, now_text(), row["id"]),
                 )
 
-    def resolve(self, run, action):
+    def resolve(self, run, action, channel="voice"):
         with self.connection() as db:
             db.execute("BEGIN IMMEDIATE")
-            row = db.execute("SELECT * FROM badge_wecom_runs WHERE id=?", (run,)).fetchone()
+            row = db.execute("SELECT * FROM badge_wecom_runs WHERE id=? AND channel=?", (run, channel)).fetchone()
             if not row:
                 raise HTTPException(404, "发送记录不存在")
             sent = row["sent"]
