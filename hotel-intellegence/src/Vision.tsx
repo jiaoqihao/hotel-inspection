@@ -138,7 +138,7 @@ export default function Vision({token,pending,setPending,canExport=true}: {token
   return <section className="work-page vision">
     {(creating || id) && <button className="work-back" onClick={()=>select('')}><ArrowLeft size={16}/>返回巡检记录</button>}
     <WorkHeading title={creating ? '新建巡检' : id ? '巡检报告' : '巡检记录'}
-      description={creating ? '选择现场素材与检查项，在本机分析。' : id ? undefined : '查看点位自动巡检和手动上传的报告，跟进证据与整改。'}>
+      description={creating ? '选择现场素材与检查项，调用云端视觉 API 分析。' : id ? undefined : '查看点位自动巡检和手动上传的报告，跟进证据与整改。'}>
       {!creating && !id && <button className="primary" onClick={()=>{setError('');setUploadHotel(workspace || hotelFilter || '');setCreating(true);}}><Plus size={16}/>新建巡检</button>}
     </WorkHeading>
     {(error || refreshError) && <p role="alert" className="work-notice">{error || refreshError}</p>}
@@ -172,7 +172,7 @@ export default function Vision({token,pending,setPending,canExport=true}: {token
       {report.retestedAt && <small>最近复测　{new Date(report.retestedAt).toLocaleString('zh-CN',{hour12:false})}</small>}
       {report.recheckId && <button className="secondary small" onClick={()=>select(report.recheckId!)}>查看全身仪容复检</button>}
       {report.sourceJobId && <button className="secondary small" onClick={()=>select(report.sourceJobId!)}>查看原巡检</button>}
-      {report.state==='分析中' && <p role="status">正在本机分析，已完成 {report.groups.length} 组画面。</p>}
+      {report.state==='分析中' && <p role="status">正在调用云端视觉 API，已完成 {report.groups.length} 组画面。</p>}
       {report.state==='已完成' && report.gestureCount===0 && <p>{report.gestureVersion===2?'未检测到完整转身。':'未检测到符合条件的举手。'}</p>}
       {report.state==='已完成' && report.groups.length>0 && <p>{report.groups.some(g=>g.findings.some(f=>f.status==='发现异常')) ?
         '待核实异常：'+[...new Set(report.groups.flatMap(g=>g.findings.filter(f=>f.status==='发现异常').map(f=>f.level+' · '+f.name)))].join('、') :
