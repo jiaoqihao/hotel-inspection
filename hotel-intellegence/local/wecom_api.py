@@ -56,9 +56,10 @@ class Resolution(BaseModel):
 
 
 def report_day(day):
-    day = day or scripts.local_day() - timedelta(days=1)
-    if day >= scripts.local_day():
-        raise HTTPException(400, "请选择北京时间昨天或更早的日期")
+    today = scripts.local_day()
+    day = day or today
+    if day > today:
+        raise HTTPException(400, "请选择北京时间今天或更早的日期")
     return day.isoformat()
 
 
@@ -71,7 +72,8 @@ def router(delivery, channel="voice", prefix="/api/badge/wecom"):
         with connection() as db:
             row = db.execute("SELECT secret IS NOT NULL,clock,enabled,instructions FROM badge_wecom_config WHERE channel=?", (channel,)).fetchone()
         return dict(configured=bool(row[0]), clock=row[1], enabled=bool(row[2]), instructions=row[3],
-                    channel=channel, deepseek=bool(os.environ.get("DEEPSEEK_API_KEY", "").strip()), yesterday=report_day(None))
+                    channel=channel, deepseek=bool(os.environ.get("DEEPSEEK_API_KEY", "").strip()),
+                    today=report_day(None), yesterday=(scripts.local_day()-timedelta(days=1)).isoformat())
 
     @routes.put("/settings")
     def configure(body: Settings):

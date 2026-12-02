@@ -3,7 +3,7 @@ import { base as voiceBase, type Api } from './BadgeScripts';
 import { request } from './Store';
 import type { WecomChannel } from './Wecom';
 
-type Settings = { clock: string; enabled: boolean; configured: boolean; yesterday: string; instructions: string; deepseek: boolean };
+type Settings = { clock: string; enabled: boolean; configured: boolean; today: string; yesterday: string; instructions: string; deepseek: boolean };
 type Run = {
   id: number;
   day: string;
@@ -64,7 +64,7 @@ function Guide() {
         <li>名称填“栖鉴管理日报”，按提示填写简介、复制 Webhook 地址，并保存机器人。三类日报可使用同一个群，也可分别填写不同群地址。</li>
         <li>把地址粘贴在下方并保存。点击「发送测试消息」，到目标群核对“栖鉴连接测试”。</li>
         <li>
-          核对所选类型的昨日报告，保存北京时间和编辑要求后启用每日发送。语音日报的员工绑定和话术标准仍在语音模块维护。
+          核对所选类型的报告，保存北京时间和编辑要求后启用每日发送。定时发送昨日报，手动可发送今天。语音日报的员工绑定和话术标准仍在语音模块维护。
         </li>
       </ol>
       <a href="https://cloud.tencent.com/document/product/1759/128391" target="_blank" rel="noreferrer">
@@ -214,7 +214,7 @@ export default function BadgeWecom({
           setClock(s.clock);
           setEnabled(s.enabled);
           setInstructions(s.instructions);
-          setDay(s.yesterday);
+          setDay(s.today);
         }
       })
       .catch((e) => live && setError(e.message));
@@ -267,7 +267,7 @@ export default function BadgeWecom({
       <header className="bd-heading">
         <div>
           <h2>{title}日报</h2>
-          <p>内部门店管理群 · 每日发送北京时间前一天的数据</p>
+          <p>内部门店管理群 · 定时发送北京时间昨日报，手动支持今天截至生成时刻的数据</p>
         </div>
         <span className="tag">
           {settings ? (settings.enabled ? '自动发送已开启' : '自动发送已关闭') : '读取中'}
@@ -357,7 +357,7 @@ export default function BadgeWecom({
             数据日期{' '}
             <input
               type="date"
-              max={settings?.yesterday}
+              max={settings?.today}
               value={day}
               onChange={(e) => {
                 setDay(e.target.value);

@@ -18,10 +18,12 @@ import uvicorn
 def verify(directory, screenshot=False):
     os.environ["HOTEL_VOICE_DATA"] = directory
     from local import server
-    from local.test_badge_wecom import DAY, TEST_HOOK, sample
+    from local.test_badge_wecom import TEST_HOOK, sample
+    from local.badge_scripts import local_day
     from local.badge_sync import Configuration
 
     base = "http://127.0.0.1:8765"
+    DAY = local_day().isoformat()
 
     def vendor(path, body, token=None):
         return {
@@ -55,6 +57,7 @@ def verify(directory, screenshot=False):
             server.badge_sync.configure(Configuration(appId="QA", secret="fixture"))
             item = sample(
                 filename="合成验收样本",
+                recordedAt=DAY + "T08:00:00+08:00",
                 createdAt=DAY + "T08:01",
                 progress=100,
                 size=0,
@@ -116,6 +119,7 @@ def verify(directory, screenshot=False):
                 b("保存话术版本").click()
                 expect(page.get_by_text("话术版本已保存")).to_be_visible()
                 b("企微推送").click()
+                expect(page.get_by_label("数据日期")).to_have_value(DAY)
                 page.get_by_label("群 Webhook").fill(TEST_HOOK)
                 b("保存推送设置").click()
                 b("发送测试消息").click()
@@ -139,6 +143,7 @@ def verify(directory, screenshot=False):
                 expect(page.get_by_text("自动发送已开启")).to_be_visible()
                 types = page.get_by_role("navigation", name="企微日报类型")
                 types.get_by_role("button", name="摄像头巡检", exact=False).click()
+                expect(page.get_by_label("数据日期")).to_have_value(DAY)
                 expect(page.get_by_text("1 条正式记录 · 已分析 1", exact=False)).to_be_visible()
                 expect(page.get_by_text("自动发送已关闭")).to_be_visible()
                 page.get_by_label("群 Webhook").fill(TEST_HOOK)

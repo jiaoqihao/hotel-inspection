@@ -9,6 +9,7 @@ import logging
 import os
 from pathlib import Path
 import re
+import subprocess
 import sys
 import time
 from urllib.parse import urlsplit
@@ -26,6 +27,7 @@ else:
     from linux_point import camera_endpoint
 
 LOG = logging.getLogger('camera-collector')
+CAPTURE_TIMEOUT = 30
 
 
 def endpoint(server):
@@ -91,6 +93,30 @@ class ServerError(Exception):
         super().__init__(f'服务器返回 HTTP {status}')
 
 
+def bounded_collect(task):
+    # FFmpeg's I/O timeout cannot bound a decoder that keeps receiving packets
+    # without producing a frame. Kill the child, leaving time to report failure.
+    command = [sys.executable]
+    if not getattr(sys, 'frozen', False):
+        command.append(str(Path(__file__).resolve()))
+    for attempt in range(2):
+        try:
+            result = subprocess.run(
+                [*command, '--capture-once'], input=json.dumps(task).encode(),
+                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                timeout=CAPTURE_TIMEOUT, check=True,
+                creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+            payload = json.loads(result.stdout)
+            if 'failure' not in payload:
+                return payload
+        except (OSError, subprocess.SubprocessError, ValueError):
+            pass
+        if attempt == 0:
+            LOG.warning('抓帧未完成，重新连接摄像头重试一次')
+    LOG.warning('本轮抓帧失败，已结束抓帧并回报服务器')
+    return {'id': task['id'], 'failure': 'capture'}
+
+
 def post(session, url, payload):
     response = session.post(url, json=payload, allow_redirects=False, timeout=(5, 20))
     if response.status_code != 200:
@@ -103,7 +129,7 @@ def cycle(session, url):
     if not task:
         return False
     deadline = time.monotonic() + task['timeout']
-    payload = collect(task)
+    payload = bounded_collect(task)
     while time.monotonic() < deadline:
         try:
             receipt = post(session, url + 'result', payload)
@@ -123,9 +149,14 @@ def cycle(session, url):
 
 def main():
     parser = argparse.ArgumentParser(description='栖鉴前台摄像头采集程序')
+    parser.add_argument('--capture-once', action='store_true', help=argparse.SUPPRESS)
     parser.add_argument('--configure', action='store_true', help='重新填写服务器地址和采集密钥')
     parser.add_argument('--once', action='store_true', help='领取并完成至多一轮任务后退出')
     args = parser.parse_args()
+    if args.capture_once:
+        # Credentials travel through stdin, never process arguments or logs.
+        sys.stdout.write(json.dumps(collect(json.load(sys.stdin))))
+        return 0
     logging.basicConfig(level=logging.INFO, format='%(asctime)s %(message)s')
     url, token = settings(args.configure)
     with requests.Session() as session:

@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from local import access, badge_archive, wecom_api, wecom_daily, workspaces
+from local import access, badge_archive, badge_scripts, wecom_api, wecom_daily, workspaces
 from local.badge_analysis import AnalysisError
 from local.agent_catalog import needs_confirmation
 from local import test_badge_wecom as fixtures
@@ -94,7 +94,71 @@ class ChannelTests(unittest.TestCase):
                 self.assertEqual(db.execute("SELECT count(*) FROM badge_wecom_runs").fetchone()[0], 3)
             self.assertEqual(len(self.channels.get("camera/history").json()), 1)
             self.assertEqual(len(self.channels.get("phone/history").json()), 1)
-        self.assertEqual(self.channels.get("camera/preview", params={"day":date.today().isoformat()}).status_code, 400)
+        with self.connection() as db:
+            self.assertEqual({row[0] for row in db.execute("SELECT day FROM badge_wecom_runs")},
+                             {DAY})
+
+    def test_today_default_preview_send_and_latest_update(self):
+        today = badge_scripts.local_day().isoformat()
+        self.add(sample(recordedAt=today+"T08:00:00+08:00", scriptChecks={}))
+        self.configure()
+        self.assertEqual(self.channels.get("voice/settings").json()["today"], today)
+        self.assertEqual(self.channels.get("voice/settings").json()["yesterday"], DAY)
+        preview = self.channels.get("voice/preview").json()
+        self.assertEqual((preview["day"], preview["count"]), (today, 1))
+        with (patch("local.badge_daily.checked_text", side_effect=lambda value: value),
+              patch("local.wecom_delivery.post_text", return_value=("已发送", "", False))):
+            for channel in wecom_daily.CHANNELS:
+                future = (badge_scripts.local_day()+timedelta(days=1)).isoformat()
+                self.assertEqual(self.channels.get(channel+"/preview", params={"day":future}).status_code, 400)
+                self.assertEqual(self.channels.post(channel+"/send", json={"day":future}).status_code, 400)
+            self.channels.post("voice/message-preview", json={"day":today}).raise_for_status()
+            first = self.channels.post("voice/send", json={"day":today})
+            first.raise_for_status()
+            self.worker.tick()
+            self.worker.tick()
+            self.add(sample("late-today", recordedAt=today+"T09:00:00+08:00", scriptChecks={}))
+            second = self.channels.post("voice/send", json={"day":today,"update":True,"previous":1})
+            second.raise_for_status()
+            self.worker.tick()
+        with self.connection() as db:
+            snapshots = [json.loads(row[0]) for row in db.execute("SELECT snapshot FROM badge_wecom_runs ORDER BY id")]
+        self.assertEqual([snap["count"] for snap in snapshots], [1, 2])
+
+    def test_camera_today_latest_data_and_automatic_yesterday_are_independent(self):
+        from local import vision_api
+        today = badge_scripts.local_day().isoformat()
+        store = self.path.parent / 'inspections'
+        store.mkdir()
+        with (patch.object(vision_api, 'STORE', store),
+              patch.object(vision_api, 'INDEX', self.path.parent/'camera.sqlite3'),
+              workspaces.select('合成酒店'),
+              patch('local.badge_daily.checked_text', side_effect=lambda value: value),
+              patch('local.wecom_delivery.post_text', return_value=('已发送', '', False))):
+            with vision_api.report_index() as db:
+                vision_api.migrate_report_index(db)
+            def add_camera(key, hotel, day, **values):
+                folder = store / key
+                folder.mkdir()
+                vision_api.save(folder, dict(id=key, filename='合成巡检点位', created=day+'T10:00:00+08:00',
+                    scene='公区卫生', state='已完成', review='待复核', hotel=hotel, groups=[], **values))
+            add_camera('a'*32, '合成酒店', today)
+            add_camera('b'*32, '合成酒店', DAY)
+            add_camera('c'*32, '另一酒店', today)
+            add_camera('d'*32, '合成酒店', today, test=True)
+            self.settings('camera', enabled=True)
+            snap = self.channels.get('camera/preview').json()
+            self.assertEqual((snap['day'], snap['count']), (today, 1))
+            # A new record after preview must still be read when the send is built.
+            add_camera('e'*32, '合成酒店', today)
+            self.channels.post('camera/send', json={'day':today}).raise_for_status()
+            for _ in range(5):
+                self.worker.tick()
+            with self.connection() as db:
+                snapshots = {row['day']:json.loads(row['snapshot']) for row in db.execute('SELECT * FROM badge_wecom_runs')}
+            self.assertEqual(snapshots[today]['count'], 2)
+            self.assertEqual(snapshots[DAY]['count'], 1)
+            self.assertEqual(len(snapshots), 2)
 
     def test_missing_key_and_invalid_editor_fail_without_delivery(self):
         self.configure()
