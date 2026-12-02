@@ -1,3 +1,4 @@
+import { ActionButton } from './ActionButton';
 import { useEffect, useState, type FormEvent } from "react";
 import { request } from "./Store";
 
@@ -343,7 +344,7 @@ export function BatchImport({
           <input type="checkbox" name="test" defaultChecked />
           测试录音（营业统计排除）
         </label>
-        <button className="primary" disabled={busy || !files.length || !token}>
+        <button aria-busy={Boolean(busy)} className="primary" disabled={busy || !files.length || !token}>
           {busy ? "正在导入" : "保存并转写"}
         </button>
       </form>
@@ -446,7 +447,7 @@ export function ReviewPanel({
             </small>
           )}
         </h3>
-        <button
+        <ActionButton
           onClick={() =>
             run(() =>
               save(base + "/favorite?enabled=" + !d.favorite, undefined, "PUT"),
@@ -455,7 +456,7 @@ export function ReviewPanel({
           disabled={busy}
         >
           {d.favorite ? "取消收藏" : "收藏"}
-        </button>
+        </ActionButton>
       </header>
       <h4>通话摘要</h4>
       <p>{d.summary || "暂无带原话的摘要"}</p>
@@ -497,18 +498,18 @@ export function ReviewPanel({
         <button onClick={() => edit(!editing)}>
           {editing ? "收起复核" : "复核 / 纠正转写"}
         </button>
-        <button
+        <ActionButton
           disabled={busy}
           onClick={() =>
             run(() => save(base + "/reanalyze", { revision: d.revision }))
           }
         >
           重新分析
-        </button>
+        </ActionButton>
         {d.alert && !d.alert.first_read && (
-          <button onClick={() => run(() => save(base + "/read"))}>
+          <ActionButton onClick={() => run(() => save(base + "/read"))}>
             确认已读预警
-          </button>
+          </ActionButton>
         )}
       </div>
       {editing && (
@@ -522,7 +523,7 @@ export function ReviewPanel({
       <details>
         <summary>分析版本与处理历史</summary>
         {d.versions.map((v) => (
-          <button
+          <ActionButton
             key={v.version}
             onClick={async () => {
               try {
@@ -533,7 +534,7 @@ export function ReviewPanel({
             }}
           >
             第 {v.version} 版 · {v.category}
-          </button>
+          </ActionButton>
         ))}
         {historic && (
           <div>
@@ -668,7 +669,7 @@ function RevisionForm({
         复核说明
         <input name="note" required maxLength={500} />
       </label>
-      <button disabled={busy}>保存复核</button>
+      <button aria-busy={Boolean(busy)} disabled={busy}>保存复核</button>
     </form>
   );
 }

@@ -15,6 +15,7 @@ from starlette.concurrency import run_in_threadpool
 from jsonschema import Draft202012Validator
 import httpx
 
+from local.report_style import REPORT_STYLE
 from local import badge_scripts, platform_db, workspaces
 from local.agent_catalog import catalog, needs_confirmation, resolved_path
 
@@ -254,7 +255,7 @@ def recording_html(item):
     html = (
         '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>'
         + title
-        + "</title><style>body{max-width:800px;margin:3em auto;padding:0 1em;color:#214637;font:16px/1.7 system-ui}dt{font-weight:600}dd{margin:0 0 .8em 1em}h1{border-bottom:2px solid #32664e}</style>"
+        + f"</title><style>{REPORT_STYLE}</style>"
     )
     return (
         html

@@ -12,7 +12,7 @@
 .phone-mast small,
 .desk-shell small,
 .desk-ledger small {
-  color: #576d64;
+  color: var(--ui-muted);
 }
 .desk-shell,
 .desk-card,
@@ -36,7 +36,7 @@
 }
 .desk-head {
   padding: 22px 26px;
-  background: #163f35;
+  background: var(--ui-deep);
   border-radius: 14px;
   color: white;
 }
@@ -46,7 +46,7 @@
   letter-spacing: 0.03em;
 }
 .desk-head .desk-scope {
-  color: #d6e4da;
+  color: var(--ui-on-dark);
 }
 .desk-scope {
   display: flex;
@@ -66,11 +66,11 @@
 }
 .desk-metrics button {
   text-align: left;
-  border: 1px solid #d6e3dc;
+  border: 1px solid var(--ui-line);
   border-radius: 12px;
   background: white;
   padding: 14px 18px;
-  color: #2d5545;
+  color: var(--ui-primary);
   cursor: pointer;
 }
 .desk-metrics button span {
@@ -97,7 +97,7 @@
   align-items: start;
 }
 .desk-card {
-  border: 1px solid #d8e2dc;
+  border: 1px solid var(--ui-line);
   border-radius: 12px;
   background: white;
   padding: 20px;
@@ -107,7 +107,7 @@
 }
 .desk-task,
 .desk-ledger article {
-  border-top: 1px solid #e2e9e4;
+  border-top: 1px solid var(--ui-line);
   padding: 17px 0 12px;
   margin-top: 10px;
   overflow-wrap: anywhere;
@@ -128,7 +128,7 @@
 }
 .desk-meta,
 .desk-roster dt {
-  color: #55695d;
+  color: var(--ui-muted);
   font-size: 0.9rem;
 }
 .desk-task > p {
@@ -136,7 +136,7 @@
   font-weight: 550;
 }
 .desk-empty {
-  color: #5a6d64;
+  color: var(--ui-muted);
   padding: 14px 0;
 }
 .desk-card details,
@@ -147,7 +147,7 @@
 .desk-card summary,
 .desk-suggest summary,
 .desk-notes summary {
-  color: #285849;
+  color: var(--ui-primary);
   cursor: pointer;
 }
 .desk-task-actions button,
@@ -156,17 +156,17 @@
 .desk-notes button {
   padding: 7px 12px;
   border-radius: 7px;
-  border: 1px solid #c7d6ce;
-  color: #254c3f;
-  background: #f7faf8;
+  border: 1px solid var(--ui-line);
+  color: var(--ui-primary);
+  background: var(--ui-canvas);
   cursor: pointer;
   font: inherit;
 }
 .desk-card button.desk-primary,
 .desk-card button[aria-pressed="true"] {
   color: white;
-  background: #215d48;
-  border-color: #215d48;
+  background: var(--ui-primary);
+  border-color: var(--ui-primary);
 }
 .desk-card button:disabled {
   opacity: 0.6;
@@ -175,7 +175,7 @@
   border: 0;
   background: none;
   padding: 9px 0;
-  color: #146548;
+  color: var(--ui-primary);
   cursor: pointer;
   font: inherit;
 }
@@ -229,7 +229,7 @@
   margin-top: 10px;
   padding: 12px;
   border-left: 3px solid #bead7f;
-  background: #f7f7f1;
+  background: var(--ui-canvas);
 }
 @media (max-width: 760px) {
   .desk-split {

@@ -1,19 +1,38 @@
-import type { ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, type ReactNode, type Ref } from 'react';
 import { Camera, Headphones, Phone, ClipboardList, type LucideIcon } from 'lucide-react';
 
 export const workAreas = [
-  { page: 'vision', label: '摄像头巡检', hint: '巡检点位、影像取证与整改', Icon: Camera },
-  { page: 'badge', label: '挂牌与胸牌语音', hint: '设备、录音档案与服务复核', Icon: Headphones },
-  { page: 'phone', label: '前台电话', hint: '通话记录、客需与工单', Icon: Phone },
+  { page: 'vision', label: '摄像头巡检', Icon: Camera },
+  { page: 'badge', label: '挂牌与胸牌语音', Icon: Headphones },
+  { page: 'phone', label: '前台电话', Icon: Phone },
 ];
 
-export function WorkHeading({ title, description, children }: {
-  title: string; description?: string; children?: ReactNode;
+export const WorkspaceTools = createContext<ReactNode>(null);
+
+export function WorkHeading({ title, meta, children, headingRef }: {
+  title: string; meta?: ReactNode; children?: ReactNode; headingRef?: Ref<HTMLHeadingElement>;
 }) {
+  const tools = useContext(WorkspaceTools);
   return <header className="work-heading">
-    <div><h1>{title}</h1>{description && <p>{description}</p>}</div>
-    {children}
+    <div className="heading-title"><h1 ref={headingRef}>{title}</h1>{meta && <small>{meta}</small>}</div>
+    {(tools || children) && <div className="heading-tools">{children}{tools}</div>}
   </header>;
+}
+
+export function ModuleNav({label,items,current,select}: {
+  label:string; items: readonly (readonly [string,string])[]; current:string; select:(id:string)=>void;
+}) {
+  const ref=useRef<HTMLElement>(null);
+  useEffect(()=>{
+    const nav=ref.current, button=nav?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!nav || !button) return;
+    const bounds=nav.getBoundingClientRect(), box=button.getBoundingClientRect();
+    if (box.left<bounds.left) nav.scrollLeft+=box.left-bounds.left;
+    else if (box.right>bounds.right) nav.scrollLeft+=box.right-bounds.right;
+  },[current]);
+  return <nav className="workspace-nav" ref={ref} aria-label={label}>
+    {items.map(([id,name])=><button key={id} aria-current={id===current?'page':undefined} onClick={()=>select(id)}>{name}</button>)}
+  </nav>;
 }
 
 export function EmptyState({ title, detail, icon: Icon = ClipboardList }: {

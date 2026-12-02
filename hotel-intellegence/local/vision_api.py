@@ -16,6 +16,7 @@ from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel, Field
 
+from local.report_style import REPORT_STYLE
 from local import workspaces
 from local.patrol import valid_hotel
 from local.frontdesk_pose import CHECK, GESTURE_VERSION, NO_EVENT, TURN_NO_EVENT, SCENE, pose_ready, scan
@@ -340,9 +341,7 @@ def export(job_id: str):
         raise HTTPException(409, '报告尚未完成')
     title = escape(r['filename'])
     sections = [f'<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>{title} · 巡检报告</title>',
-                '<style>body{font:16px/1.6 system-ui;max-width:850px;margin:32px auto;padding:0 20px}'
-                'img{max-width:100%;max-height:380px}figure{margin:10px 0}li{margin:8px 0}'
-                '@media print{figure,li{break-inside:avoid}}</style>',
+                f'<style>{REPORT_STYLE}</style>',
                 f'<h1>{title}</h1><p>{escape(r.get("hotel") or "未分配酒店")} · {escape(r["scene"])} · {escape(r["model"])} · {escape(r["created"])}</p>',
                 f'<p>复核状态：{escape(r["review"])}　{escape(r.get("reviewNote",""))}</p>',
                 f'<p>现场标准：{escape(r["standard"] or "默认")}</p>',

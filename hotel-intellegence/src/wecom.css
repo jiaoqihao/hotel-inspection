@@ -2,12 +2,7 @@
   display: grid;
   gap: 18px;
 }
-.wc-channels { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
-.wc-channels button { text-align: left; padding: 18px; border: 1px solid #d8e2dc; border-radius: 10px; background: white; color: #254d40; }
-.wc-channels button[aria-current='page'] { border-color: #236452; background: #eaf3ee; box-shadow: inset 0 3px #236452; }
-.wc-channels strong,.wc-channels span { display: block; }
-.wc-channels span { color: #64776d; font-size: .85rem; margin-top: 6px; }
-.wc-form textarea { width: 100%; resize: vertical; padding: 10px; border: 1px solid #bbc9c2; border-radius: 6px; font: inherit; color: #203e33; }
+.wc-form textarea { width: 100%; resize: vertical; padding: 10px; border: 1px solid var(--ui-line-strong); border-radius: 6px; font: inherit; color: var(--ui-ink); }
 .wc-page .bd-heading {
   margin: 0;
 }
@@ -25,14 +20,14 @@
 }
 .wc-card p,
 .wc-binding p {
-  color: #53675f;
+  color: var(--ui-muted);
   line-height: 1.65;
   margin: 8px 0;
 }
 .wc-card pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  background: #f4f7f5;
+  background: var(--ui-canvas);
   padding: 16px;
   border-radius: 6px;
   font: inherit;
@@ -40,19 +35,19 @@
 }
 .wc-guide {
   padding: 12px 0;
-  border-bottom: 1px solid #dae2dc;
+  border-bottom: 1px solid var(--ui-line);
 }
 .wc-card summary,
 .wc-binding summary {
   cursor: pointer;
-  color: #235e50;
+  color: var(--ui-primary);
   padding: 5px 0;
 }
 .wc-guide li {
   padding: 3px 0;
 }
 .wc-guide a {
-  color: #235e50;
+  color: var(--ui-primary);
 }
 .wc-form,
 .wc-binding {
@@ -67,7 +62,7 @@
 }
 .wc-card label {
   font-size: 0.9rem;
-  color: #3b5249;
+  color: var(--ui-muted);
 }
 .wc-form > label,
 .wc-fields label {
@@ -79,10 +74,10 @@
   max-width: 100%;
   min-width: 0;
   padding: 9px;
-  border: 1px solid #bbc9c2;
+  border: 1px solid var(--ui-line-strong);
   border-radius: 6px;
   background: white;
-  color: #203e33;
+  color: var(--ui-ink);
 }
 .wc-check,
 .wc-actions,
@@ -99,12 +94,12 @@
 }
 .wc-rule,
 .wc-evidence {
-  border-top: 1px solid #e0e7e2;
+  border-top: 1px solid var(--ui-line);
   padding: 12px 0;
 }
 .wc-rule small {
   display: block;
-  color: #52665d;
+  color: var(--ui-muted);
   margin-top: 5px;
 }
 .wc-entry-list {
@@ -116,14 +111,14 @@
   width: 8px;
 }
 .wc-entry-list::-webkit-scrollbar-track {
-  background: #edf2ee;
+  background: var(--ui-soft);
 }
 .wc-entry-list::-webkit-scrollbar-thumb {
-  background: #809b8d;
+  background: var(--ui-muted);
   border-radius: 4px;
 }
 .wc-entry-list:focus-visible {
-  outline: 2px solid #236452;
+  outline: 2px solid var(--ui-primary);
   outline-offset: 2px;
 }
 .wc-evidence .wc-actions {
@@ -133,7 +128,6 @@
   justify-self: start;
 }
 @media (max-width: 650px) {
-  .wc-channels { grid-template-columns: 1fr; }
   .bd-nav {
     flex-wrap: wrap;
   }

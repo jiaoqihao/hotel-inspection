@@ -76,6 +76,23 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         response.raise_for_status()
         return response.json()
 
+    async def test_delete_own_finished_thread(self):
+        key = uid()
+        with platform_db.database() as db:
+            db.execute("INSERT INTO agent_threads VALUES(?,?,?,?)", (key, "测试客房", "测试会话", 1))
+            db.execute("INSERT INTO agent_messages VALUES(?,?,?,?,?,?,?)",
+                       ("test-msg", key, "user", "测试记录", "[]", "done", 1))
+        url = "/api/agent/threads/" + key
+        self.assertEqual((await self.other.delete(url)).status_code, 404)
+        with patch.dict(agent_api.active, {(agent_api.workspaces.current.get(), "run"): {"thread": key}}):
+            self.assertEqual((await self.client.delete(url)).status_code, 409)
+        self.assertEqual((await self.client.get(url)).status_code, 200)
+        self.assertEqual((await self.client.delete(url)).status_code, 200)
+        self.assertEqual((await self.client.get(url)).status_code, 404)
+        self.assertEqual((await self.client.get("/api/agent/threads")).json(), [])
+        with platform_db.database() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM agent_messages WHERE thread=?", (key,)).fetchone()[0], 0)
+
     async def test_coverage_and_device_access(self):
         public = await self.client.get("/api/agent/tools")
         self.assertEqual(public.status_code, 200)

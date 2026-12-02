@@ -1,3 +1,5 @@
+import { WorkHeading } from './Workspace';
+import { ActionButton } from './ActionButton';
 import {useEffect, useRef, useState, type ReactNode} from 'react';
 import {Wearer} from './BadgeScripts';
 import {request} from './Store';
@@ -54,9 +56,9 @@ function AddUnits({known,api,finish,close}:{known:Unit[];api:Api;finish:(r:Regis
         return <label key={d.number}><input type="checkbox" disabled={!!existing} checked={!!existing||drafts.some(u=>u.number===d.number)} onChange={e=>e.target.checked?add(d.number,d.source):setDrafts(drafts.filter(u=>u.number!==d.number))}/>{d.source} · {d.number} {existing?(existing.retired?'已停用':'已添加'):''}</label>
       })}</div></>}
     {drafts.map(d=><fieldset key={d.number}><legend>{d.source} · {d.number}</legend><ProfileFields value={d} change={v=>setDrafts(drafts.map(i=>i.number===v.number?v:i))}/><button className="text-button" onClick={()=>setDrafts(drafts.filter(i=>i.number!==d.number))}>移出清单</button></fieldset>)}
-    {error&&<p role="alert">{error}</p>}<footer><button className="primary" disabled={!drafts.length||!catalog?.app||saving} onClick={async()=>{
+    {error&&<p role="alert">{error}</p>}<footer><ActionButton className="primary" disabled={!drafts.length||!catalog?.app||saving} onClick={async()=>{
       setSaving(true);try{finish(await api(base,'POST',{app:catalog?.app,devices:drafts}))}catch(e){setError((e as Error).message)}finally{setSaving(false)}
-    }}>添加 {drafts.length} 台</button></footer></Dialog>;
+    }}>添加 {drafts.length} 台</ActionButton></footer></Dialog>;
 }
 
 function Connection({api,close,saved}:{api:Api;close:()=>void;saved:()=>void}) {
@@ -67,7 +69,7 @@ function Connection({api,close,saved}:{api:Api;close:()=>void;saved:()=>void}) {
   }
   return <Dialog title="平台连接" close={close}><form onSubmit={e=>{e.preventDefault();action(false)}}><label>悦航益 AppId<input value={app} required onChange={e=>setApp(e.target.value)}/></label>
     <label>AppSecret<input type="password" autoComplete="new-password" value={secret} placeholder="沿用当前密钥可留空" onChange={e=>setSecret(e.target.value)}/></label>
-    {error&&<p role="alert">{error}</p>}<footer>{enabled&&<button className="secondary" type="button" disabled={busy} onClick={()=>action(true)}>暂停全部同步</button>}<button className="primary" disabled={!ready||busy}>保存并启用平台</button></footer></form></Dialog>;
+    {error&&<p role="alert">{error}</p>}<footer>{enabled&&<ActionButton className="secondary" type="button" disabled={busy} onClick={()=>action(true)}>暂停全部同步</ActionButton>}<button aria-busy={Boolean(busy)} className="primary" disabled={!ready||busy}>保存并启用平台</button></footer></form></Dialog>;
 }
 
 function EditUnit({unit,replace,api,close,finish}:{unit:Unit;replace:boolean;api:Api;close:()=>void;finish:(v:Registry)=>void}) {
@@ -77,11 +79,11 @@ function EditUnit({unit,replace,api,close,finish}:{unit:Unit;replace:boolean;api
   return <Dialog title={replace?'更换设备':'编辑设备'} close={close}><p>{replace?'原设备将停用，历史录音保留在原编号下。':'设备编号'} {initial.number}</p>
     <form onSubmit={async e=>{e.preventDefault();setBusy(true);try{finish(await api(base+'/'+initial.id,'PATCH',{...draft,enabled:!!initial.enabled,retired:!!initial.retired,revision:initial.revision,replacement:replace?{number:draft.number,source:draft.source}:null}))}catch(e){setError((e as Error).message)}finally{setBusy(false)}}}>
       {replace&&<div className="bd-fields"><label>新设备编号<input required pattern="[A-Za-z0-9_\-]{1,80}" value={draft.number} onChange={e=>setDraft({...draft,number:e.target.value.trim()})}/></label><label>新设备类型<select value={draft.source} onChange={e=>setDraft({...draft,source:e.target.value as Kind})}>{types.map(t=><option key={t}>{t}</option>)}</select></label></div>}
-      <ProfileFields value={draft} change={setDraft}/>{error&&<p role="alert">{error}</p>}<footer><button className="primary" disabled={busy}>{replace?'确认更换设备':'保存修改'}</button></footer></form>
+      <ProfileFields value={draft} change={setDraft}/>{error&&<p role="alert">{error}</p>}<footer><button aria-busy={Boolean(busy)} className="primary" disabled={busy}>{replace?'确认更换设备':'保存修改'}</button></footer></form>
   </Dialog>;
 }
 
-export default function BadgeDevices({api,visible,admin,registry,setRegistry,records,viewRecords,openRecord}:{api:Api;visible:boolean;admin:boolean;registry:Registry;setRegistry:(s:Registry)=>void;records:Recording[];viewRecords:(d:Unit)=>void;openRecord:(id:string)=>void}) {
+export default function BadgeDevices({navigation,api,visible,admin,registry,setRegistry,records,viewRecords,openRecord}:{navigation:React.ReactNode;api:Api;visible:boolean;admin:boolean;registry:Registry;setRegistry:(s:Registry)=>void;records:Recording[];viewRecords:(d:Unit)=>void;openRecord:(id:string)=>void}) {
   const [query,setQuery]=useState(''),[kind,setKind]=useState('全部类型'),[state,setState]=useState('全部状态'),[retired,setRetired]=useState(false);
   const [selected,setSelected]=useState<number|null>(null),[panel,setPanel]=useState(''),[message,setMessage]=useState(''),[busy,setBusy]=useState(false);
   const [snapshot,setSnapshot]=useState<Snapshot>({states:{},updated:null,error:''});
@@ -126,8 +128,8 @@ export default function BadgeDevices({api,visible,admin,registry,setRegistry,rec
     setBusy(true);try{finish(await api(base+'/'+d.id,'PATCH',{...d,...change,test:!!d.test,enabled:change.enabled??!!d.enabled,retired:change.retired??!!d.retired}))}catch(e){setMessage((e as Error).message)}finally{setBusy(false)}
   }
   if(!visible)return null;
-  return <section className="bd-page"><header className="bd-heading"><div><h1>设备</h1><p>共 {current.length} 台 <span>·</span> 在线 {current.filter(d=>signal(d).group==='在线').length} 台 <span>·</span> 离线 {current.filter(d=>signal(d).group==='离线').length} 台 <span>·</span> 待确认 {current.filter(d=>signal(d).group==='待确认').length} 台</p></div>
-    {admin&&<div className="bd-actions"><button className="secondary" onClick={()=>setPanel('connection')}>平台连接</button><button className="primary" onClick={()=>setPanel(registry.connected?'add':'connection')}>手动添加</button></div>}</header>
+  return <section className="bd-page"><WorkHeading title="挂牌与胸牌语音" meta={`设备 ${current.length} 台 · 在线 ${current.filter(d=>signal(d).group==='在线').length} 台 · 离线 ${current.filter(d=>signal(d).group==='离线').length} 台 · 待确认 ${current.filter(d=>signal(d).group==='待确认').length} 台`}>
+    {admin&&<div className="bd-actions"><button className="secondary" onClick={()=>setPanel('connection')}>平台连接</button><button className="primary" onClick={()=>setPanel(registry.connected?'add':'connection')}>手动添加</button></div>}</WorkHeading>{navigation}
     <section className="panel bd-panel"><div className="bd-tools"><input aria-label="搜索设备" placeholder="搜索名称、编号或岗位" value={query} onChange={e=>setQuery(e.target.value)}/>
       <select aria-label="设备类型" value={kind} onChange={e=>setKind(e.target.value)}>{['全部类型',...types].map(k=><option key={k}>{k}</option>)}</select>
       <select aria-label="在线状态" value={state} onChange={e=>setState(e.target.value)}>{['全部状态','在线','离线','待确认'].map(k=><option key={k}>{k}</option>)}</select>
@@ -146,10 +148,10 @@ export default function BadgeDevices({api,visible,admin,registry,setRegistry,rec
       {unit.error&&<p role="status">{unit.error}</p>}<h3>最近录音</h3>{byUnit.get(unit.id)?.length?byUnit.get(unit.id)!.slice(0,3).map(r=><button key={r.id} className="bd-record" onClick={()=>{setPanel('');openRecord(r.id)}}>{stamp(r.recordedAt||r.createdAt)}　{r.filename}</button>):<p>暂无关联录音</p>}
       <footer><button className="primary" onClick={()=>{setPanel('');viewRecords(unit)}}>查看这台设备的录音</button>
       {admin&&<details><summary>管理设备</summary><div className="bd-actions"><button className="secondary" onClick={()=>setPanel('edit')}>编辑设备</button>
-      {!unit.retired&&<><button className="secondary" disabled={busy} onClick={()=>toggle(unit,{enabled:!unit.enabled})}>{unit.enabled?'暂停同步':'恢复同步'}</button><button className="secondary" onClick={()=>setPanel('replace')}>更换设备</button></>}
+      {!unit.retired&&<><label className="setting-switch"><input type="checkbox" role="switch" checked={!!unit.enabled} disabled={busy} onChange={e=>toggle(unit,{enabled:e.target.checked})}/>设备同步</label><button className="secondary" onClick={()=>setPanel('replace')}>更换设备</button></>}
       <button className="secondary" disabled={busy} onClick={()=>unit.retired?toggle(unit,{retired:false}):setPanel('retire')}>{unit.retired?'恢复设备':'停用设备'}</button></div></details>}</footer></Dialog>}
     {unit&&['edit','replace'].includes(panel)&&<EditUnit key={panel+unit.id} unit={unit} replace={panel==='replace'} api={api} close={()=>setPanel('detail')} finish={finish}/>}
-    {unit&&panel==='retire'&&<Dialog title="停用设备" close={()=>setPanel('detail')}><p>停用 {unit.name||unit.number} 后会停止自动同步，历史录音仍可回听。</p><button className="primary" disabled={busy} onClick={()=>toggle(unit,{retired:true})}>确认停用</button></Dialog>}
+    {unit&&panel==='retire'&&<Dialog title="停用设备" close={()=>setPanel('detail')}><p>停用 {unit.name||unit.number} 后会停止自动同步，历史录音仍可回听。</p><ActionButton className="primary" disabled={busy} onClick={()=>toggle(unit,{retired:true})}>确认停用</ActionButton></Dialog>}
   </section>
 }
 

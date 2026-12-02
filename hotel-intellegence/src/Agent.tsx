@@ -1,18 +1,20 @@
+import { ActionButton } from './ActionButton';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import {
   ArrowUp,
   ArrowUpRight,
   AudioLines,
   Camera,
-  Check,
   ChevronRight,
-  ClipboardList,
   FileText,
   History,
   KeyRound,
   LoaderCircle,
   MessageSquare,
   Paperclip,
+  PanelRightClose,
+  PanelRightOpen,
+  Trash2,
   Plus,
   ScanLine,
   SlidersHorizontal,
@@ -20,7 +22,7 @@ import {
   X,
 } from 'lucide-react';
 import { WorkHeading } from './Workspace';
-import { exportHTML } from './export';
+import { downloadServerHtml, exportHTML } from './export';
 import './agent.css';
 
 const MarkdownReply = lazy(() => import('./MarkdownReply'));
@@ -234,7 +236,7 @@ function RefDetail({
           <strong>{states[info.state || 'pending']}</strong>
           {info.state === 'pending' && (
             <div className="ai-actions">
-              <button
+              <ActionButton
                 className="secondary"
                 disabled={waiting}
                 onClick={async () => {
@@ -247,8 +249,8 @@ function RefDetail({
                 }}
               >
                 取消
-              </button>
-              <button
+              </ActionButton>
+              <ActionButton
                 className="primary"
                 disabled={waiting}
                 onClick={async () => {
@@ -261,7 +263,7 @@ function RefDetail({
                 }}
               >
                 确认执行
-              </button>
+              </ActionButton>
             </div>
           )}
           {typeof info.outcome === 'string' && <p>{info.outcome}</p>}
@@ -269,11 +271,14 @@ function RefDetail({
       )}
       {info.kind === 'download' && (
         <div className="ai-actions">
-          <a href={info.url} download={info.tool === 'recording_export' ? '录音报告.json' : undefined}>
+          {info.url && (info.tool === 'vision_export' || info.tool === 'recording_export_html') ? (
+            <ActionButton onClick={() => downloadServerHtml(info.url!, info.tool === 'vision_export' ? '巡检报告.html' : '录音报告.html')
+              .catch(e => report(e.message))}>下载报告</ActionButton>
+          ) : <a href={info.url} download={info.tool === 'recording_export' ? '录音报告.json' : undefined}>
             下载报告
-          </a>
+          </a>}
           {info.tool === 'recording_export' && (
-            <button
+            <ActionButton
               onClick={async () => {
                 try {
                   const r = await fetch(info.url!);
@@ -285,7 +290,7 @@ function RefDetail({
               }}
             >
               导出 HTML
-            </button>
+            </ActionButton>
           )}
         </div>
       )}
@@ -318,12 +323,33 @@ export default function Agent({ token }: { token: string }) {
     timeline = useRef<HTMLDivElement>(null);
   const all = rows.flatMap((m) => m.evidence.map((r, i) => ({ m: m.id, i, r })));
   const picked = all.find((v) => v.m === focus?.id && v.i === focus.i) || all.at(-1);
+  const [panelPreference, setPanelPreference] = useState<boolean | null>(null);
+  const panelOpen = panelPreference ?? all.length > 0;
+  const historyVersion = useRef(0);
+  const currentThread = useRef(tid);
+  currentThread.current = tid;
   const choose = (id: string, i: number) => {
     setFocus({ id, i });
+    setPanelPreference(true);
     setDrawer(true);
   };
   const fail = (e: unknown) => setError(e instanceof Error ? e.message : '请求未完成');
-  const refreshHistory = async () => setRecent(await api('threads', token));
+  const refreshHistory = async () => {
+    const version = ++historyVersion.current;
+    const items = await api('threads', token);
+    if (version === historyVersion.current) setRecent(items);
+  };
+  async function deleteThread(item: Thread) {
+    if (!window.confirm('删除会话「' + item.title + '」？此操作无法撤销。')) return;
+    try {
+      await api('threads/' + item.id, token, 'DELETE');
+      historyVersion.current++;
+      setRecent(items => items.filter(t => t.id !== item.id));
+      if (currentThread.current === item.id) fresh();
+    } catch (err) {
+      fail(err);
+    }
+  }
   function disconnect() {
     epoch.current++;
     stream.current?.close();
@@ -524,42 +550,42 @@ export default function Agent({ token }: { token: string }) {
         </button>
         <span>{staging ? '正在保存附件' : 'Shift + Enter 换行'}</span>
         {busy ? (
-          <button
+          <ActionButton
             className="ai-send"
             aria-label="停止回答"
             disabled={!run}
-            onClick={() => void api('runs/' + run + '/stop', token, 'POST').catch(fail)}
+            onClick={() => api('runs/' + run + '/stop', token, 'POST').catch(fail)}
           >
             <Square size={15} />
-          </button>
+          </ActionButton>
         ) : (
-          <button
+          <ActionButton
             className="ai-send"
             aria-label="发送"
             disabled={!text.trim() || !token || staging}
-            onClick={() => void send()}
+            onClick={() => send()}
           >
             <ArrowUp size={19} />
-          </button>
+          </ActionButton>
         )}
       </div>
     </div>
   );
   return (
     <section className="work-page ai-page">
-      <WorkHeading title="AI 分析" description="查询门店记录，分析服务表现，办理业务事项。">
+      <WorkHeading title="AI 分析">
         <div className="ai-actions">
-          <button
+          <ActionButton
             className="secondary"
             aria-expanded={history}
             onClick={() => {
               setHistory(!history);
-              void refreshHistory().catch(fail);
+              return refreshHistory().catch(fail);
             }}
           >
             <History size={16} />
             历史会话
-          </button>
+          </ActionButton>
           <button className="primary" onClick={fresh}>
             <Plus size={16} />
             新对话
@@ -576,11 +602,17 @@ export default function Agent({ token }: { token: string }) {
           </header>
           {recent.length ? (
             recent.map((t) => (
-              <button key={t.id} onClick={() => void openThread(t.id).catch(fail)}>
+              <div className="ai-history-row" key={t.id}>
+                <ActionButton className="ai-history-item" onClick={() => openThread(t.id).catch(fail)}>
                 <MessageSquare size={15} />
                 <span>{t.title}</span>
                 <small>{stamp(t.updated)}</small>
-              </button>
+                </ActionButton>
+                <ActionButton className="ai-history-delete" aria-label={'删除会话「' + t.title + '」'} title="删除会话"
+                  disabled={busy && tid === t.id} onClick={() => deleteThread(t)}>
+                  <Trash2 size={16} />
+                </ActionButton>
+              </div>
             ))
           ) : (
             <p>暂无历史会话</p>
@@ -595,31 +627,19 @@ export default function Agent({ token }: { token: string }) {
           </button>
         </div>
       )}
-      <div className="ai-layout">
+      <div className="ai-layout" data-panel-open={panelOpen}>
         <section className={'ai-chat ' + (!rows.length ? 'ai-blank' : '')}>
-          <header className="ai-strip">
-            <span>
-              <MessageSquare size={17} />
-              门店对话
-            </span>
-            {rows.length > 0 && (
-              <button className="ai-mobile-ref" onClick={() => setDrawer(true)}>
-                查看依据 · {all.length}
-              </button>
-            )}
-          </header>
+          {rows.length > 0 && all.length > 0 && <button className="ai-mobile-ref" onClick={() => setDrawer(true)}>查看依据 · {all.length}</button>}
           {!rows.length ? (
             <div className="ai-welcome">
-              <Mark />
-              <h2>今天想了解门店的什么情况？</h2>
               {composer}
               <div className="ai-presets">
                 {presets.map(({ Icon, title, text: prompt }) => (
-                  <button key={title} disabled={!token || busy} onClick={() => void send(prompt)}>
+                  <ActionButton key={title} disabled={!token || busy} onClick={() => send(prompt)}>
                     <Icon size={16} />
                     {title}
                     <ArrowUpRight size={13} />
-                  </button>
+                  </ActionButton>
                 ))}
               </div>
             </div>
@@ -675,19 +695,25 @@ export default function Agent({ token }: { token: string }) {
           )}
         </section>
         {drawer && <button className="ai-scrim" aria-label="收起证据" onClick={() => setDrawer(false)} />}
-        <aside className={'ai-inspector ' + (drawer ? 'is-open' : '')}>
+        <aside aria-label="依据与回执" className={'ai-inspector ' + (drawer ? 'is-open' : '')}>
           <header className="ai-strip">
             <span>
               <ScanLine size={17} />
               依据与回执
             </span>
-            <small>{all.length} 条</small>
+            {all.length > 0 && <small>{all.length} 条</small>}
+            <button className="ai-panel-toggle" aria-expanded={panelOpen} aria-controls="ai-panel-content"
+              title={panelOpen ? '向右收起依据与回执' : '展开依据与回执'}
+              aria-label={panelOpen ? '向右收起依据与回执' : '展开依据与回执'}
+              onClick={() => setPanelPreference(!panelOpen)}>
+              {panelOpen ? <PanelRightClose size={18}/> : <PanelRightOpen size={18}/>}
+            </button>
             <button className="ai-close" onClick={() => setDrawer(false)} aria-label="收起证据">
               <X size={17} />
             </button>
           </header>
-          {picked ? (
-            <div className="ai-ref-scroll">
+          <div id="ai-panel-content" className="ai-ref-scroll">
+            {picked ? (<>
               <RefDetail
                 key={picked.m + '-' + picked.i}
                 info={picked.r}
@@ -713,37 +739,8 @@ export default function Agent({ token }: { token: string }) {
                   ))}
                 </div>
               )}
-            </div>
-          ) : (
-            <div className="ai-evidence-empty">
-              <div className="ai-paper" aria-hidden="true">
-                <FileText size={35} strokeWidth={1.2} />
-                <span>
-                  <Check size={11} />
-                </span>
-              </div>
-              <h3>等待引用依据</h3>
-              <p>
-                回答引用的画面、原话和操作回执
-                <br />
-                会显示在这里。
-              </p>
-              <div className="ai-sources">
-                <span>
-                  <Camera />
-                  巡检画面
-                </span>
-                <span>
-                  <AudioLines />
-                  录音原话
-                </span>
-                <span>
-                  <ClipboardList />
-                  业务回执
-                </span>
-              </div>
-            </div>
-          )}
+            </>) : <p className="ai-panel-empty">暂无依据与回执</p>}
+          </div>
         </aside>
       </div>
       <input

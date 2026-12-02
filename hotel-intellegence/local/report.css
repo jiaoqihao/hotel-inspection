@@ -1,0 +1,17 @@
+/* Embedded in each standalone HTML report, including offline and print copies. */
+:root { color-scheme: light; font: 14px/1.75 "Segoe UI","Microsoft YaHei UI","PingFang SC",sans-serif; color: #20283c; background: #f5f7fc; font-variant-numeric: tabular-nums; }
+body { max-width: 900px; box-sizing: border-box; margin: 32px auto; padding: clamp(20px,5vw,52px); background: white; border-radius: 16px; corner-shape: squircle; }
+header,h1 { border-bottom: 2px solid #35478a; padding-bottom: 12px; }
+header h1 { border: 0; }
+h1 { font-size: 28px; line-height: 1.35; overflow-wrap: anywhere; }
+h2 { font-size: 18px; color: #35478a; border-bottom: 1px solid #dbe1ed; margin: 28px 0 12px; }
+h3 { font-size: 16px; }
+small,.muted,footer,figcaption,blockquote span { font-size: 13px; color: #546984; }
+p { white-space: pre-wrap; } a { color: #35478a; }
+table { border-collapse: collapse; } td,th { text-align: left; padding: 6px 12px; border-bottom: 1px solid #dbe1ed; }
+article,.summary,blockquote { padding: 12px 16px; margin: 12px 0; border-radius: 10px; corner-shape: squircle; }
+article { border: 1px solid #dbe1ed; } .summary { background: #edf1f9; }
+blockquote { border-inline-start: 3px solid #97600e; background: #fff4df; }
+img { max-width: 100%; max-height: 380px; } figure { margin: 12px 0; } li { margin: 6px 0; }
+dt { font-weight: 600; } dd { margin: 0 0 12px 16px; } footer { margin-top: 28px; border-top: 1px solid #dbe1ed; }
+@media print { :root,body { background: white; } body { max-width: none; margin: 0; padding: 0; } figure,article,li,tr { break-inside: avoid; } h1,h2,h3 { break-after: avoid; } }

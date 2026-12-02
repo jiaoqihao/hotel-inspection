@@ -186,7 +186,7 @@ $$
                 page = ctx.new_page()
                 page.goto(BASE + "/#ai")
                 expect(
-                    page.get_by_role("heading", name="今天想了解门店的什么情况？")
+                    page.get_by_role("textbox", name="提问或描述要办理的事项")
                 ).to_be_visible()
                 assert (
                     Path(
@@ -227,6 +227,15 @@ $$
                     "document.querySelector('.ai-ref-detail audio')?.currentTime>=2.9"
                 )
                 capture("conversation")
+                page.get_by_role("button", name="向右收起依据与回执").click()
+                expect(audio).to_be_hidden()
+                page.get_by_role("button", name="历史会话", exact=True).click()
+                expect(page.locator(".ai-history-delete")).to_be_visible()
+                capture("history")
+                page.get_by_role("button", name="关闭历史会话").click()
+                page.get_by_role("button", name="展开依据与回执").click()
+                expect(audio).to_be_visible()
+
                 page.set_viewport_size(dict(width=390, height=844))
                 if not page.locator(".ai-inspector").is_visible():
                     page.locator(".ai-cite").first.click()
@@ -251,7 +260,7 @@ $$
                 )
                 page.get_by_role("button", name="新对话", exact=True).click()
                 page.get_by_role("button", name="历史会话").click()
-                page.locator(".ai-history>button").first.click()
+                page.locator(".ai-history-item").first.click()
                 expect(page.locator(".ai-answer").last).to_contain_text("前台")
                 expect(page.locator(".ai-answer table")).to_have_count(1)
                 ask("排版测试：请展示公式 $x^2$ 和宽表。")
@@ -263,6 +272,17 @@ $$
                 page.set_viewport_size(dict(width=390, height=844))
                 assert sample.locator(".ai-table-wrap").evaluate("el => el.scrollWidth > el.clientWidth")
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                page.set_viewport_size(dict(width=1440, height=920))
+                page.get_by_role("button", name="历史会话", exact=True).click()
+                page.once("dialog", lambda dialog: dialog.dismiss())
+                page.locator(".ai-history-delete").click()
+                expect(page.locator(".ai-history-item")).to_have_count(1)
+                page.once("dialog", lambda dialog: dialog.accept())
+                page.locator(".ai-history-delete").click()
+                expect(page.locator(".ai-welcome")).to_be_visible()
+                page.reload()
+                page.get_by_role("button", name="历史会话", exact=True).click()
+                expect(page.get_by_text("暂无历史会话")).to_be_visible()
                 browser.close()
             print(
                 "PASS desktop, mobile, history, synthetic camera and audio evidence, device update"

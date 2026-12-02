@@ -1,10 +1,10 @@
 /* Front-desk call register and recording review */
 .phone {
-  --ph-ink: #173f35;
-  --ph-green: #206b55;
-  --ph-line: #dce6e0;
-  --ph-soft: #f3f7f4;
-  --ph-dim: #566e64;
+  --ph-ink: var(--ui-ink);
+  --ph-green: var(--ui-primary);
+  --ph-line: var(--ui-line);
+  --ph-soft: var(--ui-soft);
+  --ph-dim: var(--ui-muted);
 }
 .phone h1 {
   scroll-margin-top: 16px;
@@ -12,7 +12,7 @@
 .phone .module-tabs {
   gap: 4px;
   padding: 4px;
-  background: #eaf0ed;
+  background: var(--ui-soft);
   border: 1px solid var(--ph-line);
   border-radius: 10px;
   width: fit-content;
@@ -82,7 +82,7 @@
 }
 .phone button:focus-visible,
 .phone a:focus-visible {
-  outline: 2px solid #15785d;
+  outline: 2px solid var(--ui-primary);
   outline-offset: 3px;
 }
 .phone button:disabled {
@@ -105,9 +105,9 @@
 .phone .phone-finder > .phone-options button[aria-pressed="true"],
 .phone .ph-side-tabs button[aria-pressed="true"],
 .phone .ph-presets button[aria-pressed="true"] {
-  background: #dfefe6;
-  color: #154e3c;
-  border-color: #b4d7c4;
+  background: var(--ui-soft);
+  color: var(--ui-ink);
+  border-color: var(--ui-line-strong);
   font-weight: 650;
 }
 .phone .ph-presets,
@@ -166,7 +166,7 @@
   width: 15%;
 }
 .ph-register tr:hover td {
-  background: #f8fbf8;
+  background: var(--ui-canvas);
 }
 .ph-register td small,
 .ph-register time strong {
@@ -179,7 +179,7 @@
 }
 .ph-register td p {
   margin: 4px 0 0;
-  color: #384b43;
+  color: var(--ui-muted);
   line-height: 1.5;
 }
 .phone .ph-link,
@@ -209,16 +209,16 @@
   display: inline-flex;
   align-items: center;
   border-radius: 5px;
-  background: #edf1ef;
-  color: #42534a;
+  background: var(--ui-soft);
+  color: var(--ui-muted);
   padding: 2px 7px;
   font-size: 0.76rem;
   line-height: 1.5;
   font-weight: 600;
 }
 .ph-tag[data-kind="客需"] {
-  color: #235e4c;
-  background: #e1f1e8;
+  color: var(--ui-primary);
+  background: var(--ui-soft);
 }
 .ph-tag[data-kind="商机"] {
   color: #574988;
@@ -325,11 +325,11 @@
   margin: 10px 0;
   padding: 10px 12px;
   border-radius: 7px;
-  background: #f5f7f5;
+  background: var(--ui-canvas);
   border-left: 3px solid transparent;
 }
 .ph-turn.is-current {
-  background: #e8f3ec;
+  background: var(--ui-soft);
   border-color: var(--ph-green);
 }
 .ph-turn > div {

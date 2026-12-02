@@ -35,7 +35,7 @@
   width: 48px;
   height: 48px;
   color: #e1d2a6;
-  background: #18483d;
+  background: var(--ui-deep);
 }
 .phone .ph-mast-title h1 {
   margin: 0;
@@ -47,13 +47,13 @@
   font-size: 14px;
   font-weight: 600;
   color: #fff;
-  background: #225e4d;
-  border: 1px solid #225e4d;
+  background: var(--ui-primary);
+  border: 1px solid var(--ui-primary);
   border-radius: 8px;
   padding: 10px 14px;
 }
 .phone .ph-duty-entry:hover {
-  background: #184939;
+  background: var(--ui-deep);
 }
 .phone .module-tabs {
   width: 100%;
@@ -61,14 +61,14 @@
   padding: 6px 0;
   background: transparent;
   border: 0;
-  border-bottom: 1px solid #d6e2db;
+  border-bottom: 1px solid var(--ui-line);
   border-radius: 0;
 }
 .phone .module-tabs button {
   white-space: nowrap;
 }
 .phone .module-tabs button:not(.primary):hover {
-  background: #e3ebe6;
+  background: var(--ui-soft);
 }
 .ph-healthbar {
   flex-wrap: wrap;
@@ -76,7 +76,7 @@
   gap: 8px 20px;
   margin: 12px 0 18px;
   font-size: 0.82rem;
-  color: #546b60;
+  color: var(--ui-muted);
 }
 .ph-health-state {
   gap: 7px;
@@ -91,7 +91,7 @@
   gap: 16px;
 }
 .ph-healthbar b {
-  color: #304d40;
+  color: var(--ui-primary);
   font-variant-numeric: tabular-nums;
 }
 .ph-healthbar small {
@@ -100,10 +100,10 @@
 }
 .oq {
   background: #fff;
-  border: 1px solid #d4e1d8;
+  border: 1px solid var(--ui-line);
   border-radius: 15px;
   overflow: hidden;
-  color: #203e34;
+  color: var(--ui-ink);
 }
 .oq-head,
 .oq-listhead,
@@ -114,7 +114,7 @@
 }
 .oq-head {
   padding: 23px 24px 20px;
-  background: linear-gradient(110deg, #f2f7f3, #fff 75%);
+  background: linear-gradient(110deg, var(--ui-canvas), #fff 75%);
 }
 .oq-identity h2,
 .phone .oq h3 {
@@ -126,14 +126,14 @@
 }
 .oq-identity p {
   margin: 4px 0 0;
-  color: #536b5d;
+  color: var(--ui-muted);
   font-size: 0.85rem;
 }
 .oq-symbol {
   width: 43px;
   height: 43px;
-  background: #deebe2;
-  color: #305e49;
+  background: var(--ui-soft);
+  color: var(--ui-primary);
 }
 .oq-symbol.warm {
   color: #945621;
@@ -142,16 +142,16 @@
 .oq-scope {
   flex-wrap: wrap;
   gap: 9px;
-  color: #506458;
+  color: var(--ui-muted);
   font-size: 0.86rem;
 }
 .oq-scope > div,
 .oq-owners {
   gap: 2px;
   padding: 3px;
-  border: 1px solid #d7e1d9;
+  border: 1px solid var(--ui-line);
   border-radius: 9px;
-  background: #f0f4f1;
+  background: var(--ui-soft);
 }
 .oq-scope button,
 .oq-owners button {
@@ -160,17 +160,17 @@
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: #4f6459;
+  color: var(--ui-muted);
   padding: 7px 13px;
 }
 .oq-scope button[aria-pressed="true"] {
   color: white;
-  background: #245f4c;
+  background: var(--ui-primary);
 }
 .oq-owners button[aria-pressed="true"] {
   background: white;
-  color: #214e3e;
-  box-shadow: 0 1px 4px #192e241a;
+  color: var(--ui-primary);
+  box-shadow: var(--ui-shadow);
 }
 .oq-metrics {
   display: grid;
@@ -183,15 +183,15 @@
   gap: 10px;
   text-align: left;
   padding: 14px 16px;
-  border: 1px solid #dfe8e0;
+  border: 1px solid var(--ui-line);
   border-radius: 10px;
-  background: #f7faf7;
-  color: #315b49;
+  background: var(--ui-canvas);
+  color: var(--ui-primary);
   font: inherit;
 }
 .oq-metrics button > span {
   gap: 7px;
-  color: #435e50;
+  color: var(--ui-muted);
   font-size: 0.84rem;
 }
 .oq-metrics button strong {
@@ -210,7 +210,7 @@
 }
 .oq-listhead {
   padding: 14px 24px;
-  border-block: 1px solid #e0e8e2;
+  border-block: 1px solid var(--ui-line);
 }
 .oq-listhead > div:first-child {
   gap: 9px;
@@ -219,9 +219,9 @@
   font-size: 1rem;
 }
 .oq-count {
-  background: #edf3ee;
-  border: 1px solid #dae5dc;
-  color: #496450;
+  background: var(--ui-soft);
+  border: 1px solid var(--ui-line);
+  color: var(--ui-muted);
   font-size: 0.78rem;
   font-weight: 650;
   line-height: 1.4;
@@ -241,9 +241,9 @@
 .oq-seal {
   width: 45px;
   height: 45px;
-  color: #3b725a;
-  background: #eaf3ed;
-  border: 1px solid #d8e6db;
+  color: var(--ui-primary);
+  background: var(--ui-soft);
+  border: 1px solid var(--ui-line);
 }
 .oq-empty strong {
   font-size: 1.05rem;
@@ -253,13 +253,13 @@
   max-width: 42ch;
   font-size: 0.87rem;
   line-height: 1.6;
-  color: #5c7063;
+  color: var(--ui-muted);
 }
 .oq-empty button,
 .phone .oq-evidence {
-  color: #275f49;
-  background: #f6faf7;
-  border: 1px solid #c9dccc;
+  color: var(--ui-primary);
+  background: var(--ui-canvas);
+  border: 1px solid var(--ui-line);
   border-radius: 7px;
   padding: 7px 12px;
   font: inherit;
@@ -278,7 +278,7 @@
 .oq-order-head small,
 .oq-order dt,
 .oq-order time {
-  color: #566b5e;
+  color: var(--ui-muted);
   font-size: 0.83rem;
 }
 .phone .oq-order h3 {
@@ -290,8 +290,8 @@
   flex-wrap: wrap;
 }
 .oq-tags span {
-  background: #edf3ef;
-  color: #365c47;
+  background: var(--ui-soft);
+  color: var(--ui-primary);
   border-radius: 5px;
   padding: 3px 7px;
   font-size: 0.78rem;
@@ -316,16 +316,16 @@
 }
 .oq-order summary {
   cursor: pointer;
-  color: #2a5a44;
+  color: var(--ui-primary);
 }
 .oq-order ol {
   line-height: 1.8;
   padding-left: 1.5rem;
 }
 .oq-feedback {
-  background: #f4f7f3;
+  background: var(--ui-canvas);
   padding: 8px 12px;
-  border-left: 3px solid #a1b39f;
+  border-left: 3px solid var(--ui-line-strong);
 }
 .phone .oq-evidence {
   gap: 6px;

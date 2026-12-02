@@ -1,4 +1,5 @@
-import { ArrowUpRight, ChevronRight, LockKeyhole, ClipboardList } from "lucide-react";
+import { ActionButton } from './ActionButton';
+import { Building2, ArrowUpRight, ChevronRight, ClipboardList } from "lucide-react";
 import { workAreas, WorkHeading, EmptyState } from "./Workspace";
 import { createContext, useContext, useEffect, useState, type ReactNode, type FormEvent } from "react";
 
@@ -30,13 +31,17 @@ export function HotelSelector() {
   const session = useContext(HotelSession);
   if (!session) return null;
   const hotels = session.hotels || [];
-  return <label className="workspace-hotel">当前酒店
+  return <label className="workspace-hotel">
     <select aria-label="切换酒店" disabled={!hotels.length} value={hotels.find(h => h.name === session.hotel)?.key || ''}
       onChange={e => location.assign(hotelUrl(session, e.target.value))}>
       {!session.hotel && <option value="" disabled>{hotels.length ? '选择酒店' : '尚未配置酒店'}</option>}
       {hotels.map(h => <option key={h.key} value={h.key}>{h.name}</option>)}
     </select>
   </label>;
+}
+
+function LoginBrand() {
+  return <div className="login-mast"><span className="brand-mark inn-mark" aria-hidden="true"><i/><i/><i/></span><strong>栖鉴</strong></div>;
 }
 
 export function Store({
@@ -46,6 +51,7 @@ export function Store({
 }) {
   const [state, setState] = useState<Session | null>(null);
   const [message, setMessage] = useState("");
+  const [loggingIn,setLoggingIn] = useState(false);
   const refresh = () => {
     const report = location.hash.match(/^#vision\/([a-f0-9]{32})$/)?.[1];
     return request<Session>("api/session" + (report ? "?report=" + report : ""))
@@ -62,6 +68,8 @@ export function Store({
   }, []);
   async function login(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (loggingIn) return;
+    setLoggingIn(true);
     const data = Object.fromEntries(new FormData(e.currentTarget));
     try {
       await request("api/session/login", {
@@ -73,20 +81,20 @@ export function Store({
       await refresh();
     } catch (err) {
       setMessage((err as Error).message);
-    }
+    } finally { setLoggingIn(false); }
   }
   if (state?.hotels?.length && !state.hotel && !location.hash && !new URLSearchParams(location.search).has('legacy')) {
-    return <main className="store-login"><section className="panel"><div className="login-body">
-      <WorkHeading title="选择酒店" description="进入酒店工作台，查看本店巡检、录音与电话工单。" />
-      <div className="hotel-directory">{state.hotels.map(h => <a className="secondary" key={h.key} href={hotelUrl(state,h.key)}>{h.name}</a>)}</div>
+    return <main className="store-login"><section className="panel"><LoginBrand/><div className="login-body">
+      <WorkHeading title="选择酒店" />
+      <div className="hotel-directory">{state.hotels.map(h => <a className="secondary" key={h.key} href={hotelUrl(state,h.key)}><Building2 size={18}/><span>{h.name}</span><ChevronRight size={16}/></a>)}</div>
     </div></section></main>;
   }
   if (state?.user) return <HotelSession.Provider value={state}>{children(state.user, state.store)}</HotelSession.Provider>;
   return (
     <main className="store-login">
       <section className="panel">
-        <div className="login-mast"><span className="brand-mark inn-mark" aria-hidden="true"><i/><i/><i/></span><strong>栖鉴</strong><span>酒店智能巡检与服务分析</span></div>
-        <div className="login-body">{state && <HotelSession.Provider value={state}><HotelSelector/></HotelSession.Provider>}<WorkHeading title={state?.hotel ? state.hotel + "登录" : "门店登录"} description="使用门店账号进入工作台。"/>
+        <LoginBrand/>
+        <div className="login-body">{state && <HotelSession.Provider value={state}><HotelSelector/></HotelSession.Provider>}<WorkHeading title={state?.hotel ? state.hotel + "登录" : "门店登录"}/>
         {state ? (
           <form onSubmit={login}>
             <label>
@@ -102,10 +110,10 @@ export function Store({
                 autoComplete="current-password"
               />
             </label>
-            <button className="primary">登录</button>
+            <button className="primary" disabled={loggingIn} aria-busy={loggingIn}>登录</button>
           </form>
         ) : (
-          <button className="secondary" onClick={refresh}>连接本地服务</button>
+          <ActionButton className="secondary" onClick={refresh}>连接本地服务</ActionButton>
         )}
         {message && <p className="work-notice" role="status">{message}</p>}</div>
       </section>
@@ -113,70 +121,21 @@ export function Store({
   );
 }
 
-const metrics: Record<string, [string, string]> = {
-  camera: ["待整改巡检", "vision-pending"],
-  badge: ["待复核挂牌与胸牌录音", "records"],
-  phone: ["待确认电话事项", "pending"],
-  duty: ["待接手高风险预警","duty"],
-  overdue: ["超时电话工单", "overdue"],
-};
-export function Overview({
-  navigate,
-  report, quality, phone, phoneReport,
-}: {
-  navigate: (page: string) => void;
-  report: boolean; quality: boolean; phone: boolean; phoneReport: boolean;
-}) {
-  const [groups, setGroups] = useState<Record<string, Record<string, number>>>(
-    {},
-  );
-  const [counts, setCounts] = useState<Record<string, number> | null>(null);
-  const [error, setError] = useState("");
-  useEffect(() => {
-    let active = true;
-    const refresh = () =>
-      request<Record<string, number>>("api/overview")
-        .then((v) => {
-          if (active) {
-            setCounts(v);
-            setError("");
-          }
-        })
-        .catch((e) => active && setError(e.message));
-    void refresh();
-    const timer = setInterval(refresh, 5000);
-    return () => {
-      active = false;
-      clearInterval(timer);
-    };
-  }, []);
+export function OperationsReport({ openPhoneReport }: { openPhoneReport?: () => void }) {
+  const [groups, setGroups] = useState<Record<string, Record<string, number>>>({});
   const [reportError, setReportError] = useState("");
   const [reportsReady, setReportsReady] = useState(false);
   useEffect(() => {
     let active = true;
-    if (report)
-      void request<Record<string, Record<string, number>>>("api/reports")
+    void request<Record<string, Record<string, number>>>("api/reports")
         .then(data => { if (active) { setGroups(data); setReportsReady(true); setReportError(""); } })
         .catch((e) => active && setReportError(e.message));
     return () => { active = false; };
-  }, [report]);
-  const areas = workAreas.filter(area => area.page === "phone" ? phone : quality);
-  const measures = Object.entries(counts || {}).filter(([key]) => metrics[key]);
+  }, []);
   return <div className="work-page">
-    <WorkHeading title={report ? "运营报表" : "门店工作台"}
-      description={report ? "查看各模块的归档数量与处理进度。" : "查看门店待办，进入对应业务处理。"}>
-      {report && phoneReport && <button className="secondary" onClick={() => navigate("phone-report")}>电话运营分析<ArrowUpRight size={16}/></button>}
+    <WorkHeading title="运营报表">
+      {openPhoneReport && <button className="secondary" onClick={openPhoneReport}>电话运营分析<ArrowUpRight size={16}/></button>}
     </WorkHeading>
-    <section className="work-queue">
-      <header><ClipboardList size={18}/><h2>待处理事项</h2></header>
-      {measures.length ? <div className="work-measures">{measures.map(([key, value]) =>
-        <button key={key} onClick={() => navigate(metrics[key][1])}>
-          <span>{metrics[key][0]}</span><strong>{value}<ChevronRight size={16}/></strong>
-        </button>)}</div> : <p role="status">{error || (counts ? "暂无待处理事项" : "正在读取待办…")}</p>}
-    </section>
-    {error && measures.length > 0 && <p className="work-notice" role="alert">{error}</p>}
-    {report ? <>
-      <h2 className="work-section-title">模块统计</h2>
       {reportError && <p className="work-notice" role="alert">{reportError}</p>}
       <div className="work-reports">{Object.entries(groups).map(([group, entries]) => {
         const area = workAreas.find(a => a.label === group || (group === "胸牌语音" && a.page === "badge"));
@@ -190,14 +149,5 @@ export function Overview({
         </section>;
       })}</div>
       {!Object.keys(groups).length && !reportError && <EmptyState title={reportsReady ? "暂无模块统计" : "正在读取报表…"}/>}
-    </> : <>
-      <h2 className="work-section-title">业务入口</h2>
-      <div className="work-areas">{areas.map(({page, label, hint, Icon}) =>
-        <button className="work-card work-area" key={page} onClick={() => navigate(page)}>
-          <span className={'area-icon area-'+page}><Icon size={23}/></span><ArrowUpRight className="area-arrow" size={17}/>
-          <strong>{label}</strong><small>{hint}</small>
-        </button>)}</div>
-    </>}
-    {phone && <p className="work-footnote"><LockKeyhole size={14}/>电话指标仅统计营业通话，测试录音单独归档。</p>}
   </div>;
 }

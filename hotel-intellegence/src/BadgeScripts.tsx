@@ -70,7 +70,7 @@ export function Wearer({ device, api }: { device: number; api: Api }) {
           <input required type="date" value={since} onChange={(e) => setSince(e.target.value)} />
         </label>
       </div>
-      <button className="secondary" disabled={!ready || busy}>
+      <button aria-busy={Boolean(busy)} className="secondary" disabled={!ready || busy}>
         保存员工绑定
       </button>
       {!!rows.length && (
@@ -136,7 +136,7 @@ export function ScriptRules({ admin, api }: { admin: boolean; api: Api }) {
           </button>
         )}
       </div>
-      <p>按录制日期使用当时生效的版本。新增时可编辑迎宾示例，确认门店要求后勾选启用。</p>
+      <p>按录制日期匹配话术版本。</p>
       {rows.map((r) => (
         <div className="wc-rule" key={r.rule}>
           <div>
@@ -231,7 +231,7 @@ export function ScriptRules({ admin, api }: { admin: boolean; api: Api }) {
             启用此话术
           </label>
           <div className="wc-actions">
-            <button className="primary" disabled={busy}>
+            <button aria-busy={Boolean(busy)} className="primary" disabled={busy}>
               保存话术版本
             </button>
             <button type="button" className="secondary" onClick={() => setDraft(null)}>

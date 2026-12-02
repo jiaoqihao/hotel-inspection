@@ -2,19 +2,19 @@
 .vision-card h2 { margin: 0 0 16px; overflow-wrap: anywhere; }
 .vision-card label { display: grid; gap: 6px; margin-bottom: 16px; font-weight: 550; font-size: 14px; }
 .vision-card textarea, .vision-card input:not([type=checkbox]), .vision-card select {
-  min-width: 0; max-width: 100%; margin: 0; border: 1px solid #cfdbd5; background-color: white;
+  min-width: 0; max-width: 100%; margin: 0; border: 1px solid var(--ui-line); background-color: white;
   padding: 9px 12px; border-radius: 7px; width: 100%; font: inherit; color: inherit;
 }
 .vision-card textarea { resize: vertical; }
 .vision-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px; }
-.vision-upload { width: 100%; display: grid; justify-items: center; gap: 7px; padding: 22px 14px; border: 1px dashed #abc7b6; background: #f7faf7; color: var(--work-ink); border-radius: 9px; margin: 0 0 24px; }
-.vision-upload:hover { background: #edf5ee; border-color: #769d83; }
+.vision-upload { width: 100%; display: grid; justify-items: center; gap: 7px; padding: 22px 14px; border: 1px dashed var(--ui-line-strong); background: var(--ui-canvas); color: var(--work-ink); border-radius: 9px; margin: 0 0 24px; }
+.vision-upload:hover { background: var(--ui-soft); border-color: var(--ui-primary); }
 .vision-upload strong { overflow-wrap: anywhere; font-size: 15px; }
 .vision-upload small, .compose-foot small, .vision-card .muted { color: var(--work-dim); font-size: 13px; }
 .vision-options { display: flex; flex-wrap: wrap; gap: 8px; border: 0; padding: 0; margin: 0 0 17px; }
 .vision-options legend { padding: 0; margin: 0 0 7px; font-size: 14px; font-weight: 550; }
 .vision-options label { display: inline-flex; align-items: center; gap: 6px; margin: 0; padding: 6px 9px; border: 1px solid var(--work-line); border-radius: 6px; font-weight: 400; cursor: pointer; }
-.vision-options label:has(:checked) { border-color: #bbd4c4; background: var(--work-soft); }
+.vision-options label:has(:checked) { border-color: var(--ui-line); background: var(--work-soft); }
 .vision-options input { margin: 0; }
 .vision-group { border-top: 1px solid var(--work-line); padding: 13px 0; }
 .vision-group summary { cursor: pointer; font-size: 14px; font-weight: 600; }
@@ -37,7 +37,7 @@
 .vision-list li + li { border-top: 1px solid var(--work-line); }
 .vision-list button { display: grid; grid-template-columns: auto minmax(0,1fr) auto auto; align-items: center; gap: 14px; width: 100%; border: 0; padding: 15px 22px; text-align: left; background: transparent; color: var(--work-ink); }
 .vision-list li:last-child button { border-radius: 0 0 12px 12px; }
-.vision-list button:hover { background: #f6faf7; }
+.vision-list button:hover { background: var(--ui-canvas); }
 .job-name strong, .vision-list small, .vision-ledger td small { display: block; }
 .job-name strong { overflow-wrap: anywhere; font-size: 15px; margin-bottom: 4px; }
 .job-states { display: inline-flex; flex-wrap: wrap; gap: 6px; }
@@ -53,7 +53,7 @@
 .patrol-attempts li span { color: var(--work-dim); }
 .vision-ledger .search-input { margin-left: auto; flex: 0 1 240px; }
 .vision-ledger th { background: var(--work-soft); color: var(--work-dim); }
-.vision-ledger td { padding: 14px 16px; color: #365448; }
+.vision-ledger td { padding: 14px 16px; color: var(--ui-primary); }
 .vision-ledger tr { cursor: default; }
 .vision-ledger td small { margin-top: 5px; }
 .patrol-actions { display: flex; flex-wrap: wrap; gap: 4px 10px; }

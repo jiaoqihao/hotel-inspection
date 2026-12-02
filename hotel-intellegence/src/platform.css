@@ -88,25 +88,12 @@
   .phone-row {
     flex-direction: column;
   }
-  .app-shell .sidebar {
-    display: flex;
-    position: static;
-    width: auto;
-    height: auto;
-  }
   .app-shell {
     display: block;
   }
   .app-shell .main-shell {
     margin-left: 0;
     width: 100%;
-  }
-  .sidebar nav {
-    display: flex;
-    flex-wrap: wrap;
-  }
-  .sidebar .sidebar-bottom {
-    margin: 0;
   }
   .module-tabs {
     gap: 0.25rem;
@@ -130,16 +117,16 @@
 .phone h3{font-size:1.05rem;margin:1rem 0 .5rem}
 .phone .muted{margin:.8rem 0 1.1rem}
 .phone article>button,.phone details button,.phone form button,.phone .panel>button:not(.phone-row){
- border:1px solid #c7d6cf;background:#f4f8f6;color:#204f40;border-radius:.45rem;font:inherit;padding:.45rem .75rem}
+ border:1px solid var(--ui-line);background:var(--ui-canvas);color:var(--ui-primary);border-radius:.45rem;font:inherit;padding:.45rem .75rem}
 .phone article>button{text-align:left;line-height:1.55}
-.phone form button[type=submit],.phone form button.primary{background:#226451;color:white}
+.phone form button[type=submit],.phone form button.primary{background:var(--ui-primary);color:white}
 .phone audio{width:min(100%,36rem);margin-top:.8rem}
-.phone a{color:#226451}
+.phone a{color:var(--ui-primary)}
 .phone .panel>p{margin:.5rem 0}
 .phone [role=alert]{color:#72491e;background:#fcf2df}
 .phone-columns{margin:1rem 0 1.5rem}
 .phone article{padding:.7rem 0 1rem}
-.phone details>summary{cursor:pointer;color:#226451;padding:.6rem 0}
+.phone details>summary{cursor:pointer;color:var(--ui-primary);padding:.6rem 0}
 .phone form label{font-size:.88rem}
 .phone input,.phone select{font:inherit}
 
@@ -147,11 +134,11 @@
 .phone-fields label,.phone-analysis form>label {display:grid;gap:5px}
 .phone-options,.phone-analysis header {display:flex;align-items:center;flex-wrap:wrap;gap:10px}
 .phone-kpis {margin:18px 0}
-.phone-kpis button {display:grid;text-align:left;gap:8px;background:#f1f6f3;color:#214438;border:1px solid #d4e3da;padding:14px;border-radius:9px}
+.phone-kpis button {display:grid;text-align:left;gap:8px;background:var(--ui-soft);color:var(--ui-ink);border:1px solid var(--ui-line);padding:14px;border-radius:9px}
 .phone-kpis strong {font-size:1.55rem}
-.phone-kpis button[aria-pressed=true] {border-color:#286552}
-.phone-drop {padding:16px;border:1px dashed #71a08e;border-radius:7px}
-.phone-analysis {margin:18px 0;padding:15px;background:#f5f8f6;border-radius:8px}
+.phone-kpis button[aria-pressed=true] {border-color:var(--ui-primary)}
+.phone-drop {padding:16px;border:1px dashed var(--ui-primary);border-radius:7px}
+.phone-analysis {margin:18px 0;padding:15px;background:var(--ui-canvas);border-radius:8px}
 .phone details {margin:10px 0}.phone summary {cursor:pointer}.phone audio {max-width:100%}
 .phone textarea {width:100%;min-height:4em}.phone-row {overflow-wrap:anywhere}
 @media(max-width:650px){.phone-columns {display:flex;flex-direction:column-reverse}.phone .panel{padding:12px}.phone-options button{min-height:40px}}

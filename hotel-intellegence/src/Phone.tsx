@@ -1,3 +1,4 @@
+import { ActionButton } from './ActionButton';
 import { useEffect, useRef, useState } from "react";
 import {
   BatchImport,
@@ -11,7 +12,8 @@ import { CallRegister, Transcript, type CallRecord } from "./PhoneRecords";
 import "./PhoneConsole.css";
 import { DutyDesk, LedgerDesk, Suggestions } from "./PhoneDesk";
 import { PhoneOrders, type Order } from "./PhoneOrders";
-import { Activity, ArrowUpRight, Headphones, PhoneCall } from "lucide-react";
+import { WorkHeading, ModuleNav } from "./Workspace";
+import { Activity } from "lucide-react";
 import { PhoneReports } from "./PhoneReports";
 import { request, type User } from "./Store";
 
@@ -72,7 +74,30 @@ function Dept({ value }: { value?: string }) {
     </label>
   );
 }
+export function phoneTabs(role: string) {
+  const tabs: [string,string][] = role === "部门员工"
+    ? [
+        ["orders", "部门工单"],
+        ["handover", "交班清单"],
+        ["overdue", "超时工单"],
+      ]
+    : [
+        ["report", "电话总览"],
+        ["calls", "通话记录"],
+        ["alerts", "客诉与预警"],
+        ["duty", "值班处理台"],
+        ["pending", "待确认事项"],
+        ["import", "录音与接入"],
+        ["orders", "服务工单"],
+        ["handover", "交班清单"],
+        ["overdue", "超时工单"],
+        ["extensions", "分机映射"],
+      ];
+  return tabs.filter(([key]) => role !== "质检员" || ["calls", "pending", "alerts"].includes(key));
+}
+
 export default function Phone({
+  destination, onTab,
   token,
   user,
   initial = "calls",
@@ -80,6 +105,7 @@ export default function Phone({
   token: string;
   user: User;
   initial?: string;
+  destination?: {tab: string}; onTab?: (tab: string) => void;
 }) {
   const staff = user.role === "部门员工";
   const [tab, setTab] = useState(() => {
@@ -132,7 +158,6 @@ export default function Phone({
   const [position, setPosition] = useState(-1);
   const [detailTab, setDetailTab] = useState<"analysis" | "items">("analysis");
   const [loading, setLoading] = useState(true);
-  const navRef = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const [filters, setFilters] = useState(() => ({
       ...initialFilters,
@@ -149,17 +174,6 @@ export default function Phone({
     setOffset(0);
     setFilters((f) => ({ ...f, scope: test ? "测试" : "营业" }));
   }
-  useEffect(() => {
-    const nav = navRef.current;
-    if (!nav || nav.scrollWidth <= nav.clientWidth) return;
-    const button = nav.querySelector('[aria-current="page"]');
-    if (!button) return;
-    const bounds = nav.getBoundingClientRect(),
-      box = button.getBoundingClientRect();
-    if (box.left < bounds.left) nav.scrollLeft += box.left - bounds.left;
-    else if (box.right > bounds.right)
-      nav.scrollLeft += box.right - bounds.right;
-  }, [tab]);
   const [originTab, setOriginTab] = useState("calls");
   const supervisor =
     user.phone?.export ?? ["经理", "管理员"].includes(user.role);
@@ -327,60 +341,16 @@ export default function Phone({
   }
 
   const recordIndex = calls.findIndex((c) => c.id === selected);
-  const tabs = staff
-    ? [
-        ["orders", "部门工单"],
-        ["handover", "交班清单"],
-        ["overdue", "超时工单"],
-      ]
-    : [
-        ["report", "电话总览"],
-        ["calls", "通话记录"],
-        ["alerts", "客诉与预警"],
-        ["duty", "值班处理台"],
-        ["pending", "待确认事项"],
-        ["import", "录音与接入"],
-        ["orders", "服务工单"],
-        ["handover", "交班清单"],
-        ["overdue", "超时工单"],
-        ["extensions", "分机映射"],
-      ];
+  useEffect(() => { onTab?.(tab); }, [tab, onTab]);
+  useEffect(() => {
+    if (destination) change(destination.tab);
+  }, [destination]);
+  const tabs = phoneTabs(user.role);
   return (
     <section className="phone">
-      <div className="phone-mast">
-        <div className="ph-mast-title">
-          <span className="ph-mast-symbol">
-            <PhoneCall size={24} />
-          </span>
-          <div>
-            <h1 ref={heading}>前台电话</h1>
-            <small>通话分析与服务跟进</small>
-          </div>
-        </div>
-        {!staff && !reviewer && tab !== "duty" && (
-          <button className="ph-duty-entry" onClick={() => change("duty")}>
-            <Headphones size={17} />
-            进入值班台 <ArrowUpRight size={15} />
-          </button>
-        )}
-      </div>
-      <nav ref={navRef} className="module-tabs" aria-label="电话模块导航">
-        {tabs
-          .filter(
-            ([k]) => !reviewer || ["calls", "pending", "alerts"].includes(k),
-          )
-          .map(([k, v]) => (
-            <button
-              key={k}
-              aria-current={tab === k ? "page" : undefined}
-              className={tab === k ? "primary" : "secondary"}
-              onClick={() => change(k)}
-            >
-              {v}
-            </button>
-          ))}
-      </nav>
-      {health && !selected && (
+      <WorkHeading title="前台电话" headingRef={heading}/>
+      <ModuleNav label="电话模块导航" items={tabs} current={tab} select={change}/>
+      {health && !selected && (tab === "import" || health.error || health.failed > 0 || health.rejected > 0) && (
         <div className="ph-healthbar">
           <span
             className="ph-health-state"
@@ -492,7 +462,7 @@ export default function Phone({
                 </select>
               </label>
               <Field title="房号或前台名称" name="label" />
-              <button disabled={busy || !token}>保存</button>
+              <button aria-busy={Boolean(busy)} disabled={busy || !token}>保存</button>
             </form>
           )}
           {ext.map((r) => (
@@ -686,7 +656,7 @@ export default function Phone({
           {!reviewer && detail.status === "失败" && (
             <p>
               {detail.error}{" "}
-              <button
+              <ActionButton
                 disabled={busy || !token}
                 onClick={() =>
                   act(
@@ -696,7 +666,7 @@ export default function Phone({
                 }
               >
                 重试
-              </button>
+              </ActionButton>
             </p>
           )}
           {detail.roomConflict && (
@@ -792,7 +762,7 @@ export default function Phone({
                             name="order"
                           />
                           <Field title="关联原因" name="note" />
-                          <button disabled={busy}>确认关联</button>
+                          <button aria-busy={Boolean(busy)} disabled={busy}>确认关联</button>
                         </form>
                       </details>
                     )}
@@ -825,8 +795,8 @@ export default function Phone({
                           title="处理时限（分钟）"
                           value="30"
                         />
-                        <button disabled={busy || !token}>确认派单</button>{" "}
-                        <button
+                        <button aria-busy={Boolean(busy)} disabled={busy || !token}>确认派单</button>{" "}
+                        <ActionButton
                           type="button"
                           disabled={busy || !token}
                           onClick={() =>
@@ -838,7 +808,7 @@ export default function Phone({
                           }
                         >
                           忽略
-                        </button>
+                        </ActionButton>
                       </form>
                     )}
                   </article>
@@ -869,7 +839,7 @@ export default function Phone({
                         name="start"
                         value="0"
                       />
-                      <button disabled={busy || !token}>保存事项</button>
+                      <button aria-busy={Boolean(busy)} disabled={busy || !token}>保存事项</button>
                     </form>
                   </details>
                 )}

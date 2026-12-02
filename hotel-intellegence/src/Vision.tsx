@@ -1,3 +1,5 @@
+import { downloadServerHtml } from './export';
+import { ActionButton } from './ActionButton';
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ChevronRight, ClipboardList, FileImage, Plus, Upload, Video } from 'lucide-react';
 import { EmptyState, WorkHeading, StateTag } from './Workspace';
@@ -11,6 +13,7 @@ type Group = { gesture?:{person:number; seconds:number; style:string}; frames: {
 type Report = Summary & {kind: string; error: string; groups: Group[]; model: string; reviewNote?: string; gestureCount?:number; gestureVersion?:number; sourceJobId?: string; recheckId?: string; retestedAt?: string; retestError?: string};
 type Setup = {hotels?:string[]; poseInstalled?:boolean; installed: boolean; profiles: Record<string,string[]>; model: string};
 const base = 'api/vision';
+const PAGE_SIZE = 8;
 const stamp = (s: number | null) => s === null ? '输入图片' : `${Math.floor(s / 60)}:${(s % 60).toFixed(2).padStart(5,'0')}`;
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(base + path, init);
@@ -29,7 +32,7 @@ function exportReport(report: Report) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export default function Vision({token,pending,setPending,canExport=true}: {token: string;pending:boolean;setPending:(value:boolean)=>void;canExport?:boolean}) {
+export default function Vision({navigation,token,pending,setPending,canExport=true}: {navigation: React.ReactNode;token: string;pending:boolean;setPending:(value:boolean)=>void;canExport?:boolean}) {
   const workspace = useHotel();
   const [creating, setCreating] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -41,7 +44,7 @@ export default function Vision({token,pending,setPending,canExport=true}: {token
   const [standard, setStandard] = useState('');
   const [tie,setTie] = useState('');
   const [hair,setHair] = useState('');
-  const [jobs, setJobs] = useState<Summary[]>([]);
+  const [result, setResult] = useState<{query: string; jobs: Summary[]} | null>(null);
   const [hotelFilter,setHotelFilter] = useState<string|null>(null);
   const [cameraHotels,setCameraHotels] = useState<string[]>([]);
   const [uploadHotel,setUploadHotel] = useState('');
@@ -50,6 +53,9 @@ export default function Vision({token,pending,setPending,canExport=true}: {token
   const [history,setHistory] = useState<Attempt[]>([]);
   const [historyOffline,setHistoryOffline] = useState(false);
   const [offset, setOffset] = useState(0);
+  const listQuery = '/jobs?limit=' + (PAGE_SIZE + 1) + '&offset=' + offset + '&pending=' + pending + hotelQuery;
+  const jobs = result?.query === listQuery ? result.jobs : [];
+  const hasNext = jobs.length > PAGE_SIZE;
   const [id, setId] = useState(window.location.hash.match(/^#vision\/([a-f0-9]{32})$/)?.[1] || '');
   const [report, setReport] = useState<Report | null>(null);
   const [busy, setBusy] = useState(false);
@@ -77,16 +83,17 @@ export default function Vision({token,pending,setPending,canExport=true}: {token
     async function refresh() {
       try {
         const [config, list, selected] = await Promise.all([
-          request<Setup>('/status'), request<Summary[]>('/jobs?limit=41&offset='+offset+'&pending='+pending+hotelQuery), id ? request<Report>('/jobs/' + id) : null]);
+          request<Setup>('/status'), request<Summary[]>(listQuery), id ? request<Report>('/jobs/' + id) : null]);
         if (active) {
-          setSetup(config); setJobs(list); setReport(selected); setRefreshError('');
+          setSetup(config); setResult({query: listQuery, jobs: list}); setReport(selected); setRefreshError('');
+          if (!id && offset > 0 && !list.length) setOffset(Math.max(0, offset - PAGE_SIZE));
         }
       } catch (e) { if (active) setRefreshError((e as Error).message); }
       if (active) timer = setTimeout(refresh, 2500);
     }
     refresh();
     return () => {active = false; clearTimeout(timer);};
-  }, [id,offset,pending,hotelQuery]);
+  }, [id,offset,listQuery]);
   useEffect(() => {
     if(id || creating) return;
     let active=true;
@@ -134,16 +141,14 @@ export default function Vision({token,pending,setPending,canExport=true}: {token
   }
   const outcomes=new Map(history.map(run=>[run.job,run.outcome]));
   const withoutReport=history.filter(run=>!run.job);
-  const visibleJobs = jobs.slice(0,40);
+  const visibleJobs = jobs.slice(0, PAGE_SIZE);
   return <section className="work-page vision">
     {(creating || id) && <button className="work-back" onClick={()=>select('')}><ArrowLeft size={16}/>返回巡检记录</button>}
-    <WorkHeading title={creating ? '新建巡检' : id ? '巡检报告' : '巡检记录'}
-      description={creating ? '选择现场素材与检查项，调用云端视觉 API 分析。' : id ? undefined : '查看点位自动巡检和手动上传的报告，跟进证据与整改。'}>
+    <WorkHeading title={creating ? '新建巡检' : id ? '巡检报告' : '摄像头巡检'}>
       {!creating && !id && <button className="primary" onClick={()=>{setError('');setUploadHotel(workspace || hotelFilter || '');setCreating(true);}}><Plus size={16}/>新建巡检</button>}
-    </WorkHeading>
+    </WorkHeading>{navigation}
     {(error || refreshError) && <p role="alert" className="work-notice">{error || refreshError}</p>}
     {creating && <section className="work-card vision-card vision-compose">
-      <h2>巡检素材</h2>
       <p className="work-muted">采样画面和检查标准将发送至已配置的云端视觉 API，原始视频保留在本机。</p>
       <input hidden ref={fileInput} type="file" accept=".jpg,.jpeg,.png,.bmp,.webp,.mp4,.mov,.mkv,.avi,.m4v,.webm" onChange={e=>setFile(e.target.files?.[0] || null)}/>
       <button className="vision-upload" onClick={()=>fileInput.current?.click()}>
@@ -158,15 +163,15 @@ export default function Vision({token,pending,setPending,canExport=true}: {token
       <fieldset className="vision-options"><legend>检查项</legend>{options.map(name=><label key={name}><input type="checkbox" checked={chosen.includes(name)} onChange={e=>setChecks(e.target.checked ? [...chosen,name] : chosen.filter(x=>x!==name))}/>{name}</label>)}</fieldset>
       {gestureScan && <UniformStyles tie={tie} hair={hair} onTie={setTie} onHair={setHair}/>}
       <label>现场检查标准（选填）<textarea rows={2} maxLength={1200} value={standard} onChange={e=>setStandard(e.target.value)} placeholder="例如：画面右侧门内为禁入区域；仅在该条件适用于本段素材时填写。"/></label>
-      <details className="vision-group"><summary>导入场景检查模板</summary><p>JSON 示例</p><code>{JSON.stringify({scene:'公区卫生',checks:['地面垃圾','物品乱堆'],standard:'只检查通道可见地面。'})}</code><label>模板文件<input type="file" accept=".json" onChange={e=>importTemplate(e.target.files?.[0])}/></label></details>
+      <details className="vision-group"><summary>导入场景检查模板</summary><code>{JSON.stringify({scene:'公区卫生',checks:['地面垃圾','物品乱堆'],standard:'只检查通道可见地面。'})}</code><label>模板文件<input type="file" accept=".json" onChange={e=>importTemplate(e.target.files?.[0])}/></label></details>
       <p className="muted">{gestureScan ? '每秒约取 4 帧，识别全身正对镜头、单手举过肩保持半秒的动作。其他检查项最多选取 8 个时间窗口。' : '每段选取最多 8 个时间窗口，每个窗口最多 3 帧。长视频会拉大窗口间隔，短时事件可能未被采到。'}</p>
       {gestureScan && setup?.poseInstalled===false && <p role="alert">姿态模型未安装，请运行 python -m local.setup_vision。</p>}
-      <div className="compose-foot"><button className="primary" disabled={busy || !file || !token || !chosen.length || !setup?.installed || (gestureScan && setup.poseInstalled===false) || interval<1 || interval>120} onClick={submit}>{busy?'正在提交…':'开始云端分析'}</button>
+      <div className="compose-foot"><ActionButton className="primary" disabled={busy || !file || !token || !chosen.length || !setup?.installed || (gestureScan && setup.poseInstalled===false) || interval<1 || interval>120} onClick={submit}>{busy?'正在提交…':'开始云端分析'}</ActionButton>
       <small>{setup ? (setup.installed ? setup.model : '等待视觉 API 配置') : '正在连接巡检服务…'}</small></div></section>}
     {id && !report && !refreshError && <p role="status">正在读取巡检记录…</p>}
     {id && report && <section className="work-card vision-card vision-report"><div className="section-title"><div><h2>{report.filename}</h2><p>{report.hotel||'未分配酒店'} · {report.scene} · {report.kind}　<StateTag value={report.state}/> <StateTag value={report.review}/></p></div>
-      <div className="vision-checks"><button className="secondary small" disabled={busy || !token || !['已完成','失败'].includes(report.state)} onClick={()=>action()}>{report.state==='复测中'?'复测中…':'复测'}</button>
-        {report.state==='已完成' && canExport && <><a className="secondary small" href={base+'/jobs/'+id+'/export'} download>导出图文报告</a><button className="secondary small" onClick={()=>exportReport(report)}>导出 JSON</button></>}</div></div>
+      <div className="vision-checks"><ActionButton className="secondary small" disabled={busy || !token || !['已完成','失败'].includes(report.state)} onClick={()=>action()}>{report.state==='复测中'?'复测中…':'复测'}</ActionButton>
+        {report.state==='已完成' && canExport && <><ActionButton className="secondary small" onClick={()=>downloadServerHtml(base+'/jobs/'+id+'/export','inspection-'+id.slice(0,8)+'.html').catch(e=>setError(e.message))}>导出图文报告</ActionButton><button className="secondary small" onClick={()=>exportReport(report)}>导出 JSON</button></>}</div></div>
       {report.state==='复测中' && <p role="status">已提交复测，完成后自动更新结果。</p>}
       {report.retestError && <p role="alert">{report.retestError}</p>}
       {report.retestedAt && <small>最近复测　{new Date(report.retestedAt).toLocaleString('zh-CN',{hour12:false})}</small>}
@@ -187,9 +192,9 @@ export default function Vision({token,pending,setPending,canExport=true}: {token
           </figure>)}
         </div>
         {group.findings.map(f=><div className="finding" key={f.name}><strong>{f.name}</strong> <span className={'tag '+(f.status==='发现异常'?'amber':f.status==='未见异常'?'green':'neutral')}>{f.status}</span> {f.level}<p>{f.detail}</p></div>)}</details>)}
-      {report.state==='已完成' && <div><label>复核与整改记录<textarea placeholder={report.reviewNote || '填写复核意见或整改结果'} value={note} maxLength={1000} onChange={e=>setNote(e.target.value)}/></label>{report.reviewNote && <p>已记录：{report.reviewNote}</p>}<div className="vision-checks">{['已确认','已标误报','待整改','已复查'].map(state=><button className="secondary small" disabled={busy} key={state} onClick={()=>action(state)}>{state}</button>)}</div></div>}</section>}
+      {report.state==='已完成' && <div><label>复核与整改记录<textarea placeholder={report.reviewNote || '填写复核意见或整改结果'} value={note} maxLength={1000} onChange={e=>setNote(e.target.value)}/></label>{report.reviewNote && <p>已记录：{report.reviewNote}</p>}<div className="vision-checks">{['已确认','已标误报','待整改','已复查'].map(state=><ActionButton className="secondary small" disabled={busy} key={state} onClick={()=>action(state)}>{state}</ActionButton>)}</div></div>}</section>}
     {!id && !creating && <section className="work-card vision-ledger">
-      <header className="work-card-head"><ClipboardList size={19}/><h2>巡检报告</h2>{!workspace && <HotelFilter hotels={hotels} value={hotelFilter} onChange={h=>{setOffset(0);setHotelFilter(h);}}/>}
+      <header className="work-card-head">{!workspace && <HotelFilter hotels={hotels} value={hotelFilter} onChange={h=>{setOffset(0);setHotelFilter(h);}}/>}
         <div className="work-switch" aria-label="复核状态">{[false,true].map(value=><button key={String(value)} aria-pressed={pending===value}
           onClick={()=>{setOffset(0);setPending(value);}}>{value?'待整改':'全部记录'}</button>)}</div>
       </header>
@@ -205,9 +210,12 @@ export default function Vision({token,pending,setPending,canExport=true}: {token
           <span className="job-name"><strong>{job.filename}</strong><small>{job.hotel||'未分配酒店'} · {job.scene} · {new Date(job.created).toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false})}{outcomes.has(job.id) && ' · '+outcomes.get(job.id)}</small></span>
           <span className="job-states"><StateTag value={job.state}/><StateTag value={job.review}/></span><ChevronRight size={16}/>
         </button></li>)}</ul> : <EmptyState icon={Video}
-          title={!setup ? (refreshError ? '巡检记录暂不可用' : '正在读取巡检记录…') : pending ? '暂无待整改记录' : '暂无巡检报告'}
-          detail={setup ? (pending ? '标记为待整改的巡检会出现在这里。' : '新建一次影像巡检，或从定期巡检接收报告。') : undefined}/>}
-      {(offset>0||jobs.length>40)&&<div className="work-pager"><button className="secondary small" disabled={!offset} onClick={()=>setOffset(n=>Math.max(0,n-40))}>上一页</button><span>第 {offset/40+1} 页</span><button className="secondary small" disabled={jobs.length<=40} onClick={()=>setOffset(n=>n+40)}>下一页</button></div>}
+          title={result?.query !== listQuery ? (refreshError ? '巡检记录暂不可用' : '正在读取巡检记录…') : pending ? '暂无待整改记录' : '暂无巡检报告'}/>}
+      {(offset > 0 || hasNext) && <nav className="work-pager" aria-label="巡检记录分页">
+        <button className="secondary small" disabled={!offset} onClick={()=>setOffset(Math.max(0, offset - PAGE_SIZE))}>上一页</button>
+        <span aria-live="polite">第 {offset / PAGE_SIZE + 1} 页</span>
+        <button className="secondary small" disabled={!hasNext} onClick={()=>setOffset(offset + PAGE_SIZE)}>下一页</button>
+      </nav>}
     </section>}
   </section>;
 }

@@ -1,3 +1,4 @@
+import { ActionButton } from './ActionButton';
 import {useEffect, useRef, useState} from 'react';
 import { Plus, Search, Video } from 'lucide-react';
 import { EmptyState, WorkHeading, StateTag } from './Workspace';
@@ -11,7 +12,7 @@ type Overview = {cameras:Camera[]; workers:number; captureMode?:'server'|'frontd
 const date = (t:number|null) => t ? new Date(t*1000).toLocaleString('zh-CN',
   {month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false}) : '—';
 
-export default function Patrol({token, openReport}:{token:string; openReport:(id:string)=>void}) {
+export default function Patrol({navigation, token, openReport}:{navigation: React.ReactNode;token:string; openReport:(id:string)=>void}) {
   const workspace = useHotel();
   const [data,setData] = useState<Overview|null>(null);
   const [edit,setEdit] = useState<string|null>(null);
@@ -107,7 +108,7 @@ export default function Patrol({token, openReport}:{token:string; openReport:(id
     return '等待下次巡检';
   }
   return <section className="work-page vision">
-    <WorkHeading title="添加点位" description={frontdeskCapture?'填写酒店前台电脑可访问的 RTSP 地址。前台程序按计划抓拍，服务器接收画面并分析。':'接入摄像头视频流，设置巡检场景与采样间隔。'}/>
+    <WorkHeading title="摄像头巡检"/>{navigation}
     {offline&&<p role="alert" className="work-notice">暂时无法连接本地调度服务。</p>}
     {feedback&&<p role="status" className="work-notice">{feedback}</p>}
     <form className="work-card vision-card patrol-form" onSubmit={e=>{e.preventDefault();void save();}}>
@@ -135,7 +136,7 @@ export default function Patrol({token, openReport}:{token:string; openReport:(id
           : <><UniformStyles tie={tie} hair={hair} onTie={setTie} onHair={setHair}/><p className="muted">点位启用期间持续监听举手，常规巡检按上方间隔运行。</p></>)}
         <label>现场检查标准（选填）<textarea rows={2} maxLength={1200} value={standard} onChange={e=>setStandard(e.target.value)}/></label>
       </fieldset>
-      <div className="vision-checks"><button className="primary" disabled={!token||busy}>{!edit && <Plus size={16}/>}{edit?'保存修改':'添加并启用'}</button>
+      <div className="vision-checks"><button aria-busy={Boolean(busy)} className="primary" disabled={!token||busy}>{!edit && <Plus size={16}/>}{edit?'保存修改':'添加并启用'}</button>
       {edit && <button type="button" className="secondary" disabled={busy} onClick={()=>reset()}>取消修改</button>}</div>
     </form>
     <section className="work-card vision-ledger"><header className="work-card-head">
@@ -147,11 +148,11 @@ export default function Patrol({token, openReport}:{token:string; openReport:(id
       <td data-label="下次计划">{c.enabled?date(c.due):'—'}</td><td data-label="最近巡检">{c.outcome||'尚无结果'}<small>{date(c.ended)}</small>
       <div className="patrol-actions">{c.last_job&&<button className="text-button" onClick={()=>openReport(c.last_job!)}>最近报告</button>}
       {c.gesture_job&&<button className="text-button" onClick={()=>openReport(c.gesture_job!)}>最近举手检查</button>}</div></td>
-      <td><div className="patrol-actions"><button disabled={busy||!token} onClick={()=>control(c.id,c.enabled?'pause':'resume')}>{c.enabled?'暂停':'恢复'}</button>
-      <button disabled={busy||!token||!c.enabled||c.phase!=='idle'} onClick={()=>control(c.id,'now')}>立即巡检</button>
-      <button disabled={busy||!token} onClick={()=>{reset(c);requestAnimationFrame(()=>nameInput.current?.focus());}}>修改</button>{removing===c.id?<><button disabled={busy} onClick={()=>control(c.id,'remove')}>确认移除</button><button onClick={()=>setRemoving('')}>取消</button></>:
+      <td><div className="patrol-actions"><ActionButton disabled={busy||!token} onClick={()=>control(c.id,c.enabled?'pause':'resume')}>{c.enabled?'暂停':'恢复'}</ActionButton>
+      <ActionButton disabled={busy||!token||!c.enabled||c.phase!=='idle'} onClick={()=>control(c.id,'now')}>立即巡检</ActionButton>
+      <button disabled={busy||!token} onClick={()=>{reset(c);requestAnimationFrame(()=>nameInput.current?.focus());}}>修改</button>{removing===c.id?<><ActionButton disabled={busy} onClick={()=>control(c.id,'remove')}>确认移除</ActionButton><button onClick={()=>setRemoving('')}>取消</button></>:
       <button disabled={busy||!token||c.phase!=='idle'} onClick={()=>setRemoving(c.id)}>移除</button>}</div></td></tr>)}</tbody></table></div>:
-      <EmptyState icon={Video} title={filter?'没有匹配的点位':data?'暂无巡检点位':offline?'巡检点位暂不可用':'正在读取点位…'} detail={filter?'试试其它点位名称或场景。':data?'添加视频流后，可在这里查看巡检计划与最近结果。':undefined}/>}
+      <EmptyState icon={Video} title={filter?'没有匹配的点位':data?'暂无巡检点位':offline?'巡检点位暂不可用':'正在读取点位…'}/>}
       <p className="work-card-note">{frontdeskCapture?'前台采集程序和服务器需保持运行。关闭网页后继续巡检。':`本地服务运行期间，最多 ${data?.workers ?? 4} 个点位同时处理。关闭页面后继续巡检。`}</p>
     </section>
   </section>;

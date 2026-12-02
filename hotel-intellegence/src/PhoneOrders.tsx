@@ -123,15 +123,6 @@ export function PhoneOrders({
       : overdue
         ? "暂无超时工单"
         : "暂无服务工单";
-  const emptyHelp = haveFilters
-    ? "可清除筛选，查看此范围内全部负责人的工单。"
-    : handover
-      ? "无人接手、已超时、待回电或再次催办的事项会出现在这里。"
-      : overdue
-        ? "工单超过处理时限且尚未关闭时，会进入此清单。"
-        : staff
-          ? "前台派给本部门的事项会出现在这里。"
-          : "前台确认来电事项并派单后，可以在这里跟进。";
   return (
     <section className="oq" aria-label={title}>
       <header className="oq-head">
@@ -147,17 +138,9 @@ export function PhoneOrders({
           </span>
           <div>
             <h2>{title}</h2>
-            <p>
-              {handover
-                ? "按最近的处理或回电时限排列"
-                : overdue
-                  ? "按超时最长优先排列"
-                  : "按最新派单顺序排列"}
-            </p>
           </div>
         </div>
         <div className="oq-scope" role="group" aria-label="数据范围">
-          <span>数据范围</span>
           <div>
             {["营业", "测试"].map((k) => (
               <button
@@ -227,9 +210,6 @@ export function PhoneOrders({
             {haveFilters ? <Inbox /> : <CheckCheck />}
           </div>
           <strong>{emptyTitle}</strong>
-          <p>
-            {scope}范围 · {emptyHelp}
-          </p>
           {haveFilters ? (
             <button
               onClick={() => {
@@ -328,7 +308,7 @@ export function PhoneOrders({
                           required={o.state === "处理中"}
                         />
                       </label>
-                      <button type="submit" disabled={busy}>
+                      <button aria-busy={Boolean(busy)} type="submit" disabled={busy}>
                         保存状态
                       </button>
                     </form>

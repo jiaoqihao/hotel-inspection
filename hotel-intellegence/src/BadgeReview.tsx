@@ -1,3 +1,4 @@
+import { ActionButton } from './ActionButton';
 import { useEffect, useState } from 'react';
 
 export type Decision = { state: string; value: string; note: string; actor: string; at: string };
@@ -18,12 +19,12 @@ export function FindingReview({finding, save}:{finding:Finding; save:(state:stri
     <label>复核动作<select value={state} onChange={e=>setState(e.target.value)}>{states.map(s=><option key={s}>{s}</option>)}</select></label>
     {state==='纠正'&&<label>纠正后的结论<input value={value} maxLength={600} onChange={e=>setValue(e.target.value)}/></label>}
     <label>{state==='已处理'?'客诉处理结果':'复核备注'}<input maxLength={1000} value={note} onChange={e=>setNote(e.target.value)}/></label>
-    <button type="button" className="secondary small" disabled={busy || (state==='纠正'&&!value.trim()) || (state==='已处理'&&!note.trim()) || (!finding.evidence.length&&['确认','纠正'].includes(state))} onClick={async()=>{
+    <ActionButton type="button" className="secondary small" disabled={busy || (state==='纠正'&&!value.trim()) || (state==='已处理'&&!note.trim()) || (!finding.evidence.length&&['确认','纠正'].includes(state))} onClick={async()=>{
       setBusy(true);
       try { await save(state,value,note); setValue(''); setNote(''); setState('确认'); }
       catch { /* Parent displays the server response and keeps the draft. */ }
       finally {setBusy(false)}
-    }}>保存复核</button></details>
+    }}>保存复核</ActionButton></details>
 }
 
 export function Customers({api,record,onLink,onEvidence,notify,revision=0,deviceRecords}:{deviceRecords?:{id:string;customerId?:string}[];revision?:number;api:Api;record?:{id:string;customerId?:string|null};onLink?:(item:any)=>void;onEvidence?:(id:string,start:number)=>void;notify:(s:string)=>void}) {
@@ -47,11 +48,11 @@ export function Customers({api,record,onLink,onEvidence,notify,revision=0,device
     visiblePeople=people.filter(p=>customers.has(p.id)).map(p=>({...p,entries:p.entries.filter(e=>recordings.has(e.recordId))}));
   }
   if(error) return <p role="alert">{error}</p>;
-  return <section className={record?'badge-customer':'panel badge-customer'}><h3>{record?'关联客户':'客户档案'}</h3>
+  return <section className={record?'badge-customer':'panel badge-customer'}>{record&&<h3>关联客户</h3>}
     {record && <><label>客户<select disabled={busy} value={record.customerId||''} onChange={e=>void change(()=>link(e.target.value))}><option value="">未关联</option>{people.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
-    <label>新客户名称<input maxLength={80} value={name} onChange={e=>setName(e.target.value)}/></label><button className="secondary small" disabled={busy||!name.trim()} onClick={()=>void change(async()=>{
+    <label>新客户名称<input maxLength={80} value={name} onChange={e=>setName(e.target.value)}/></label><ActionButton className="secondary small" disabled={busy||!name.trim()} onClick={()=>change(async()=>{
       const person=await api(path,'POST',{name}); setPeople(await api(path,'GET')); await link(person.id); setName('');
-    })}>新建并关联</button><p>关联后，确认或纠正的销售信息会汇入该客户档案。</p></>}
+    })}>新建并关联</ActionButton><p>仅归档已复核的销售信息。</p></>}
     {!record && (!visiblePeople.length?<p>当前范围暂无客户档案。可在销售录音详情中创建。</p>:visiblePeople.map(p=><details key={p.id} className="finding"><summary>{p.name} · {p.entries.length} 条已核实信息</summary>{p.entries.map(row=><article key={row.recordId+'-'+row.index}><strong>{row.label} · {row.value}</strong><p>{row.filename}</p>{row.evidence.map((e,i)=><button className="evidence" key={i} onClick={()=>onEvidence?.(row.recordId,e.start)}>回听 · {e.quote}</button>)}</article>)}</details>))}
   </section>
 }

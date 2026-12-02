@@ -24,8 +24,8 @@ export default function BadgeFilters({types,type,chooseType,choices,unit,chooseU
   const options=[...choices].filter(([,d])=>(type==='全部设备'||d.source===type)&&(d.name+" "+d.number).toLowerCase().includes(query.trim().toLowerCase()));
   return <section className="voice-filters" aria-label="设备与数据筛选">
     <div className="vf-field"><span className="vf-label">设备类型</span>
-      <div className="vf-segments" role="group" aria-label="按设备类型筛选">{types.map(t=>
-        <button type="button" key={t} aria-pressed={type===t} onClick={()=>{setOpen(false);chooseType(t)}}>{t}</button>)}</div>
+      <div className="vf-segments" role="radiogroup" aria-label="按设备类型筛选">{types.map(t=>
+        <label key={t} className="choice-radio"><input type="radio" name={listId+'-type'} checked={type===t} onChange={()=>{setOpen(false);chooseType(t)}}/>{t}</label>)}</div>
     </div>
     <div className="vf-field vf-unit" ref={picker} onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))setOpen(false)}} onKeyDown={e=>{if(e.key==='Escape'&&open){e.preventDefault();setOpen(false);trigger.current?.focus()}}}>
       <span className="vf-label">具体设备</span>

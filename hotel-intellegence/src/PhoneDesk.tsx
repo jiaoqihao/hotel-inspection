@@ -1,3 +1,4 @@
+import { ActionButton } from './ActionButton';
 import { useEffect, useState } from "react";
 import { request, type User } from "./Store";
 import "./PhoneDesk.css";
@@ -128,13 +129,13 @@ function AlertActions({
   return (
     <div className="desk-task-actions">
       {t.state === "待接手" && (
-        <button
+        <ActionButton
           className="desk-primary"
           disabled={action.busy}
           onClick={() => run("接手")}
         >
           我来接手
-        </button>
+        </ActionButton>
       )}
       {(t.state === "跟进中" ? ["转交", "办结", "排除"] : ["转交", "排除"]).map(
         (k) => (
@@ -173,7 +174,7 @@ function AlertActions({
             {mode}说明
             <input name="note" maxLength={500} required />
           </label>
-          <button disabled={action.busy}>确认{mode}</button>
+          <button aria-busy={action.busy} disabled={action.busy}>确认{mode}</button>
         </form>
       )}
     </div>
@@ -344,7 +345,7 @@ export function DutyDesk({
                       required
                     />
                   </label>
-                  <button disabled={a.busy}>保存安排</button>
+                  <button aria-busy={a.busy} disabled={a.busy}>保存安排</button>
                 </form>
               </details>
             )}
@@ -429,7 +430,7 @@ export function LedgerDesk({
           独立话单 CSV
           <input type="file" accept=".csv" name="file" required />
         </label>
-        <button className="desk-primary" disabled={a.busy}>
+        <button aria-busy={a.busy} className="desk-primary" disabled={a.busy}>
           核对{test ? "测试" : "营业"}话单
         </button>
       </form>
@@ -501,7 +502,7 @@ export function LedgerDesk({
                 核查结果
                 <input required maxLength={500} name="note" />
               </label>
-              <button disabled={a.busy}>标记已核查</button>
+              <button aria-busy={a.busy} disabled={a.busy}>标记已核查</button>
             </form>
           )}
         </article>
@@ -594,7 +595,7 @@ export function ShiftNotes({
           回访结果 / 交班说明
           <input name="note" maxLength={500} />
         </label>
-        <button disabled={a.busy}>保存跟进</button>
+        <button aria-busy={a.busy} disabled={a.busy}>保存跟进</button>
       </form>
       {a.notice && <p role="status">{a.notice}</p>}
     </details>
@@ -709,7 +710,7 @@ export function Suggestions({
               判断为同一事项的依据
               <input name="note" required maxLength={500} />
             </label>
-            <button disabled={a.busy}>
+            <button aria-busy={a.busy} disabled={a.busy}>
               {r.state === "已关闭" ? "标记复发并续办" : "确认关联此单"}
             </button>
           </form>

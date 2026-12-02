@@ -1,3 +1,4 @@
+import { ActionButton } from './ActionButton';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { base as voiceBase, type Api } from './BadgeScripts';
 import { request } from './Store';
@@ -55,17 +56,14 @@ type Listen = (id: string, start: number) => void;
 function Guide() {
   return (
     <details className="wc-guide">
-      <summary>第一次使用？查看企业微信群配置步骤</summary>
+      <summary>如何获取群 Webhook</summary>
       <ol>
-        <li>在企业微信电脑端登录酒店所属企业，打开仅含门店管理人员的内部群。</li>
+        <li>在企业微信电脑端打开门店内部管理群。</li>
         <li>
           右键群聊选择「管理聊天信息」，在「消息推送」中选择「自定义消息推送」。部分客户端显示「添加群机器人」。
         </li>
-        <li>名称填“栖鉴管理日报”，按提示填写简介、复制 Webhook 地址，并保存机器人。三类日报可使用同一个群，也可分别填写不同群地址。</li>
-        <li>把地址粘贴在下方并保存。点击「发送测试消息」，到目标群核对“栖鉴连接测试”。</li>
-        <li>
-          核对所选类型的报告，保存北京时间和编辑要求后启用每日发送。定时发送昨日报，手动可发送今天。语音日报的员工绑定和话术标准仍在语音模块维护。
-        </li>
+        <li>保存机器人，复制 Webhook 地址。</li>
+        <li>保存群地址后发送测试消息，在群中核对。</li>
       </ol>
       <a href="https://cloud.tencent.com/document/product/1759/128391" target="_blank" rel="noreferrer">
         查看腾讯图文操作指引 ↗
@@ -124,7 +122,7 @@ function Evidence({
         <button className="secondary" disabled={!seg} onClick={() => seg && listen(row.record, seg.start)}>
           回听发言
         </button>
-        <button
+        <ActionButton
           className="secondary"
           disabled={!seg || busy}
           onClick={async () => {
@@ -144,7 +142,7 @@ function Evidence({
           }}
         >
           保存复核
-        </button>
+        </ActionButton>
       </div>
       {error && <p role="alert">{error}</p>}
     </details>
@@ -171,11 +169,11 @@ function ScrollList({ label, children }: { label: string; children: ReactNode })
 }
 
 function Entries({ title, items, listen }: { title: string; items: Entry[]; listen: Listen }) {
+  if (!items.length) return null;
   return (
     <section>
       <h3>{title}</h3>
-      {items.length ? (
-        items.map((r, i) => (
+      {items.map((r, i) => (
           <div className="wc-rule" key={r.record + ':' + i}>
             <div>
               <strong>{r.title}</strong>
@@ -188,10 +186,7 @@ function Entries({ title, items, listen }: { title: string; items: Entry[]; list
               回听
             </button>
           </div>
-        ))
-      ) : (
-        <p>已分析录音中暂无相关条目。</p>
-      )}
+        ))}
     </section>
   );
 }
@@ -210,7 +205,7 @@ export default function BadgeWecom({
   channel?: WecomChannel;
 }) {
   const base = 'api/wecom/' + channel;
-  const title = {camera:'摄像头巡检',voice:'语音分析',phone:'电话录音'}[channel];
+  const [editing,setEditing] = useState(false);
   const [settings, setSettings] = useState<Settings>(),
     [hook, setHook] = useState(''),
     [clock, setClock] = useState('09:00'),
@@ -230,6 +225,7 @@ export default function BadgeWecom({
       .then((s) => {
         if (live) {
           setSettings(s);
+          setEditing(admin && !s.configured);
           setClock(s.clock);
           setEnabled(s.enabled);
           setInstructions(s.instructions);
@@ -279,28 +275,30 @@ export default function BadgeWecom({
       setBusy(false);
     }
   }
+  useEffect(() => {
+    if (!message) return;
+    const timer = window.setTimeout(()=>setMessage(''), 5000);
+    return () => window.clearTimeout(timer);
+  }, [message]);
+  const emptyReport = report && !report.count && !report.undated && !report.events.length && !report.tasks.length
+    && !report.evidence?.length && !Object.keys(report.people || {}).length;
   const latest = runs.find((r) => r.day === day),
     update = !!latest && ['已发送', '已取消'].includes(latest.state);
   return (
     <div className="wc-page">
-      <header className="bd-heading">
-        <div>
-          <h2>{title}日报</h2>
-          <p>内部门店管理群 · 定时发送北京时间昨日报，手动支持今天截至生成时刻的数据</p>
-        </div>
-        <span className="tag">
-          {settings ? (settings.enabled ? '自动发送已开启' : '自动发送已关闭') : '读取中'}
-        </span>
-      </header>
       <section className="panel wc-card">
         <div className="wc-line">
-          <h2>{title}推送设置</h2>
-          <span className="tag">{settings?.configured ? '已保存群地址' : '待配置'}</span>
+          <h2>推送设置</h2>
+          <div className="wc-actions">
+            {settings && !editing && <span className="wc-schedule">{!settings.configured ? '未配置群地址' :
+              settings.enabled ? '每日 '+settings.clock+'（北京时间）' : '自动发送已关闭'}</span>}
+            {admin && settings && <button className="secondary small" aria-expanded={editing} aria-controls="push-settings"
+              onClick={()=>setEditing(!editing)}>{editing?'收起':'编辑'}</button>}
+          </div>
         </div>
-        <Guide />
-        {admin && settings && (
+        {admin && settings && editing && (
           <form
-            className="wc-form"
+            className="wc-form" id="push-settings"
             onSubmit={(e) => {
               e.preventDefault();
               void act(async () => {
@@ -311,7 +309,7 @@ export default function BadgeWecom({
                   instructions,
                 });
                 setSettings(s);
-                setHook('');
+                setHook(''); setEditing(false);
                 setMessage('推送设置已保存');
               });
             }}
@@ -324,40 +322,41 @@ export default function BadgeWecom({
                 value={hook}
                 onChange={(e) => setHook(e.target.value)}
                 placeholder={
-                  settings.configured ? '地址已加密保存，留空沿用' : '粘贴从企业微信内部群复制的完整地址'
+                  settings.configured ? '留空沿用已保存地址' : '粘贴内部管理群 Webhook'
                 }
               />
             </label>
+            <Guide/>
             <div className="wc-actions">
               <label className="wc-check">
                 <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
-                每日自动发送
+                每日发送昨日报
               </label>
               <label>
                 北京时间{' '}
                 <input required type="time" value={clock} onChange={(e) => setClock(e.target.value)} />
               </label>
             </div>
-            <label>DeepSeek 消息编辑要求<textarea value={instructions} maxLength={1000} rows={3}
-              onChange={e => setInstructions(e.target.value)} placeholder="例如：先列待处理问题，再列当天完成情况；表达简明，保留待复核状态。"/></label>
-            <p>结构化摘要经脱敏后发送给 DeepSeek，原始图片、录音和逐字稿保存在本机。</p>
-            <p role="status">{settings.deepseek ? 'DeepSeek 已配置 · 消息由 DeepSeek 编辑' : 'DeepSeek 待配置：在服务账户设置 DEEPSEEK_API_KEY 后重启服务。'}</p>
+            <label>消息编辑要求（选填）<textarea value={instructions} maxLength={1000} rows={2}
+              onChange={e => setInstructions(e.target.value)}/></label>
+            <p>仅向 DeepSeek 发送脱敏摘要。</p>
+            {!settings.deepseek && <p role="status">请在服务账户设置 DEEPSEEK_API_KEY 后重启服务。</p>}
             <div className="wc-actions">
-              <button className="primary" disabled={busy}>
-                保存推送设置
+              <button aria-busy={Boolean(busy)} className="primary" disabled={busy}>
+                保存设置
               </button>
-              <button
+              <ActionButton
                 type="button"
                 className="secondary"
                 disabled={busy || !settings.configured || !!hook}
                 onClick={() => act(async () => setMessage((await api(base + '/test')).message))}
               >
                 发送测试消息
-              </button>
+              </ActionButton>
             </div>
+            {enabled && <small>定时发送需要门店后台持续运行。</small>}
           </form>
         )}
-        <p>请保持门店电脑和栖鉴后台运行。关掉网页后仍会按时发送。</p>
       </section>
       {error && (
         <p className="inline-notice" role="alert">
@@ -371,7 +370,7 @@ export default function BadgeWecom({
       )}
       <section className="panel wc-card">
         <div className="wc-line">
-          <h2>{title}每日结构化信息</h2>
+          <h2>日报</h2>
           <label>
             数据日期{' '}
             <input
@@ -387,13 +386,13 @@ export default function BadgeWecom({
         </div>
         {report && (
           <>
-            {channel === 'voice' ? <><p>
+            {emptyReport ? <p>当日暂无记录</p> : channel === 'voice' ? <><p>
               {report.count} 段正式录音 · 已分析 {report.done} · 待分析 {report.pending} · 分析失败{' '}
               {report.failed}
             </p>
             {report.undated > 0 && <p>另有 {report.undated} 段录音缺录制时间，日期待核实。</p>}
             <Entries title="重要事件" items={report.events} listen={listen} />
-            <h3>逐员工话术</h3>
+            {Object.keys(report.people).length>0 && <h3>员工话术</h3>}
             {Object.entries(report.people).map(([name, p]) => (
               <div className="wc-rule" key={name}>
                 <strong>{name}</strong>
@@ -411,7 +410,7 @@ export default function BadgeWecom({
                 </div>
               </div>
             ))}
-            {!Object.keys(report.people).length && <p>当天没有绑定员工或可归属的录音。</p>}
+
             {report.evidence.length > 0 && (
               <details>
                 <summary>话术依据与人工复核（{report.evidence.length}）</summary>
@@ -440,10 +439,10 @@ export default function BadgeWecom({
                   <a className="text-button" href={channel==='camera'?'#vision/'+row.record:'#phone/'+row.record}>查看来源</a>
                 </div>)}</ScrollList> : <p>暂无有据可查的条目。</p>}
               </section>)}
-              <p>仅汇总当日记录及其关联事项；已标误报、测试记录和已关闭工单不纳入待办。</p>
+
             </>}
             <div className="wc-actions">
-              {channel === 'voice' && <button
+              {channel === 'voice' && report.count > 0 && <ActionButton
                 className="secondary"
                 disabled={busy}
                 onClick={() =>
@@ -454,8 +453,8 @@ export default function BadgeWecom({
                 }
               >
                 用已有转写检查话术
-              </button>}
-              <button
+              </ActionButton>}
+              <ActionButton
                 className="secondary"
                 disabled={busy}
                 onClick={() =>
@@ -467,10 +466,10 @@ export default function BadgeWecom({
                   })
                 }
               >
-                {busy ? '正在处理…' : 'DeepSeek 编辑并预览'}
-              </button>
+                {busy ? '正在处理…' : '预览群消息'}
+              </ActionButton>
               {admin && (
-                <button
+                <ActionButton
                   className="primary"
                   disabled={busy || !settings?.configured || (!!latest && !update)}
                   onClick={() =>
@@ -480,17 +479,15 @@ export default function BadgeWecom({
                     })
                   }
                 >
-                  {update ? '发送更新版' : '发送该日日报'}
-                </button>
+                  {update ? '发送更新版' : '发送日报'}
+                </ActionButton>
               )}
             </div>
-            <p>发送时根据最新数据由 DeepSeek 重新编辑，并归档实际发送内容；可在发送记录中核对。</p>
           </>
         )}
       </section>
-      <section className="panel wc-card">
+      {runs.length > 0 && <section className="panel wc-card">
         <h2>发送记录</h2>
-        {!runs.length && <p>启用推送后，可在这里核对每份日报的发送进度。</p>}
         {runs.map((r) => (
           <div className="wc-rule" key={r.id}>
             <div>
@@ -503,7 +500,7 @@ export default function BadgeWecom({
             </div>
             <div className="wc-actions">
               {r.total > 0 && (
-                <button
+                <ActionButton
                   className="text-button"
                   onClick={() =>
                     act(async () =>
@@ -515,7 +512,7 @@ export default function BadgeWecom({
                   }
                 >
                   查看消息
-                </button>
+                </ActionButton>
               )}
               {admin &&
                 (r.state === '回执未知'
@@ -524,7 +521,7 @@ export default function BadgeWecom({
                     ? ['重试']
                     : []
                 ).map((a) => (
-                  <button
+                  <ActionButton
                     key={a}
                     className="secondary"
                     disabled={busy}
@@ -536,12 +533,12 @@ export default function BadgeWecom({
                     }
                   >
                     {a}
-                  </button>
+                  </ActionButton>
                 ))}
             </div>
           </div>
         ))}
-      </section>
+      </section>}
       {parts && (
         <section className="panel wc-card" role="region" aria-label={parts.label}>
           <div className="wc-line">
@@ -550,6 +547,7 @@ export default function BadgeWecom({
               收起消息
             </button>
           </div>
+          {parts.label === '群消息预览' && <p>发送时按最新数据重新生成。</p>}
           {parts.items.map((s, i) => (
             <pre key={i}>{s}</pre>
           ))}

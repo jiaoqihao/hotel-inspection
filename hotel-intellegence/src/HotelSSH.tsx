@@ -1,3 +1,4 @@
+import { ActionButton } from './ActionButton';
 import {useEffect, useState} from 'react';
 import {Network} from 'lucide-react';
 import {request, useHotel} from './Store';
@@ -79,12 +80,12 @@ export default function HotelSSH({token}: {token: string}) {
       </form>
       {status?.publicKey ? <label>平台登录公钥<textarea readOnly rows={2} value={status.publicKey}
         onFocus={e => e.currentTarget.select()}/><small>将此行加入前台登录用户的 ~/.ssh/authorized_keys。</small></label> :
-        <button className="secondary small" disabled={busy || !status || !token} onClick={() => void action('key')}>生成本店登录公钥</button>}
+        <ActionButton className="secondary small" disabled={busy || !status || !token} onClick={() => action('key')}>生成本店登录公钥</ActionButton>}
       <div className="ssh-actions">
-        <button className="secondary small" disabled={!canConnect} onClick={() => void action('test')}>测试 SSH 登录</button>
-        {status?.enabled ? <button className="secondary small" disabled={busy || !token}
-          onClick={() => void action('disconnect')}>断开连接</button> :
-          <button className="primary small" disabled={!canConnect} onClick={() => void action('connect')}>连接前台主机</button>}
+        <ActionButton className="secondary small" disabled={!canConnect} onClick={() => action('test')}>测试 SSH 登录</ActionButton>
+        {status?.enabled ? <ActionButton className="secondary small" disabled={busy || !token}
+          onClick={() => action('disconnect')}>断开连接</ActionButton> :
+          <ActionButton className="primary small" disabled={!canConnect} onClick={() => action('connect')}>连接前台主机</ActionButton>}
       </div>
       {status && <p>{status.collector ? '采集端连接地址为 http://127.0.0.1:8765，使用本店采集密钥。' :
         '本店可以测试和保持 SSH 登录。开启前台采集并配置本店采集密钥后，连接将转发巡检任务与图片。'}</p>}

@@ -26,7 +26,7 @@ export default function RecordingManager({record,close,save,remove}:Props) {
       <label>员工姓名或编号<input maxLength={80} value={employee} onChange={e=>setEmployee(e.target.value)}/></label>
       <label>备注<textarea rows={3} maxLength={1500} value={note} onChange={e=>setNote(e.target.value)}/></label>
       {error&&<p role="alert">{error}</p>}
-      <footer><button className="text-button rec-remove" type="button" disabled={busy} onClick={remove}>删除录音</button><button className="primary" disabled={busy||!name.trim()}>保存修改</button></footer>
+      <footer><button className="text-button rec-remove" type="button" disabled={busy} onClick={remove}>删除录音</button><button aria-busy={Boolean(busy)} className="primary" disabled={busy||!name.trim()}>保存修改</button></footer>
     </form>
   </dialog>;
 }

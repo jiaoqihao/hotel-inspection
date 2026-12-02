@@ -21,11 +21,6 @@ type Props = {
   customer?:ReactNode; emptyAction?:ReactNode;
 };
 
-const focus:Record<string,string>={
-  '会议':'会议纪要、决定与待办',
-  '销售沟通':'销售话术、意向、顾虑与服务需求',
-  '餐厅服务':'服务话术、情绪表达与客诉预警',
-};
 
 const modules=[
   {id:'report',title:'场景识别',icon:ScanLine},
@@ -51,7 +46,7 @@ export function RecordingScene({names,label,source,action}:{names:string[];label
   return <section className="br-scene" aria-label="录音场景" aria-live="polite">
     <span className="br-scene-icon"><Icon size={22} aria-hidden="true"/></span><div><small>{source}</small><h3>{label}</h3>
       {names.length>1&&<p>{names.join(' · ')}</p>}
-      {names.length===1&&focus[names[0]]&&<p>{focus[names[0]]}</p>}</div>{action}
+</div>{action}
   </section>;
 }
 
@@ -95,7 +90,7 @@ export default function BadgeReport({report,evidence,review,task,customer,emptyA
             </article>)}
           </details></div>;
       }):<p>本段原话不足以确认入住或退房办理。</p>}
-      <small>依据 {report.frontDeskStandard} 版标准按语义核对。证据不足的环节需回听确认。</small>
+      <small>标准版本 · {report.frontDeskStandard}</small>
     </section>}
     <section className="br-summary"><h3>{report.scene==='会议'?'会议纪要':report.scene==='销售沟通'?'销售沟通结论':report.scene==='餐厅服务'?'餐厅服务结论':'分析结论'}</h3>
       {report.conclusions?.length?report.conclusions.map((row,i)=><article id={`finding-conclusions-${i}`} tabIndex={-1} key={i}>

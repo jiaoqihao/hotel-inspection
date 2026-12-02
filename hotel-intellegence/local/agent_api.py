@@ -182,6 +182,20 @@ def conversation(key: str, request: Request):
     return {**thread(actor(request), key), "messages": messages(key)}
 
 
+@router.delete("/threads/{key}")
+async def delete_conversation(key: str, request: Request):
+    owner = actor(request)
+    with platform_db.database() as db:
+        db.execute("BEGIN IMMEDIATE")
+        if not db.execute("SELECT 1 FROM agent_threads WHERE id=? AND owner=?", (key, owner)).fetchone():
+            raise HTTPException(404, "会话不存在")
+        if any(h == workspaces.current.get() and r["thread"] == key for (h, _), r in active.items()):
+            raise HTTPException(409, "请在回答结束后删除会话")
+        db.execute("DELETE FROM agent_messages WHERE thread=?", (key,))
+        db.execute("DELETE FROM agent_threads WHERE id=? AND owner=?", (key, owner))
+    return {"ok": True}
+
+
 class Turn(BaseModel):
     thread: str | None = None
     text: str = Field(min_length=1, max_length=12000)
@@ -646,7 +660,9 @@ async def events(key: str, request: Request):
                 yield "data: " + event + "\n\n"
                 previous = event
             await asyncio.sleep(0.15)
-        final = next(m for m in messages(row["thread"]) if m["id"] == key)
+        final = next((m for m in messages(row["thread"]) if m["id"] == key), None)
+        if final is None:
+            return
         yield "event: finished\ndata: " + dump(final) + "\n\n"
 
     return StreamingResponse(
