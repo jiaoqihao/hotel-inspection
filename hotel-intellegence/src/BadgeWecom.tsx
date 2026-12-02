@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { base, type Api } from './BadgeScripts';
+import { base as voiceBase, type Api } from './BadgeScripts';
 import { request } from './Store';
+import type { WecomChannel } from './Wecom';
 
-type Settings = { clock: string; enabled: boolean; configured: boolean; yesterday: string };
+type Settings = { clock: string; enabled: boolean; configured: boolean; yesterday: string; instructions: string; deepseek: boolean };
 type Run = {
   id: number;
   day: string;
@@ -31,6 +32,8 @@ type Entry = {
   state: string;
   owner?: string;
   due?: string;
+  point?: string;
+  result?: string;
 };
 type Report = {
   day: string;
@@ -43,6 +46,8 @@ type Report = {
   events: Entry[];
   tasks: Entry[];
   evidence: Finding[];
+  categories?: Record<string, number>;
+  reviews?: Record<string, number>;
 };
 type Recording = { id: string; segments: { id: number; start: number; text: string; overlap?: boolean }[] };
 type Listen = (id: string, start: number) => void;
@@ -56,10 +61,10 @@ function Guide() {
         <li>
           右键群聊选择「管理聊天信息」，在「消息推送」中选择「自定义消息推送」。部分客户端显示「添加群机器人」。
         </li>
-        <li>名称填“栖鉴录音日报”，按提示填写简介、复制 Webhook 地址，并保存机器人。</li>
+        <li>名称填“栖鉴管理日报”，按提示填写简介、复制 Webhook 地址，并保存机器人。三类日报可使用同一个群，也可分别填写不同群地址。</li>
         <li>把地址粘贴在下方并保存。点击「发送测试消息」，到目标群核对“栖鉴连接测试”。</li>
         <li>
-          在「设备」中登记固定佩戴员工，在「更多 → 服务标准」启用门店规定话术，核对昨日报告后启用每日发送。
+          核对所选类型的昨日报告，保存北京时间和编辑要求后启用每日发送。语音日报的员工绑定和话术标准仍在语音模块维护。
         </li>
       </ol>
       <a href="https://cloud.tencent.com/document/product/1759/128391" target="_blank" rel="noreferrer">
@@ -125,7 +130,7 @@ function Evidence({
           onClick={async () => {
             setBusy(true);
             try {
-              await api(base + '/reviews/' + row.record, 'POST', {
+              await api(voiceBase + '/reviews/' + row.record, 'POST', {
                 segment: Number(sid),
                 version: row.version,
                 status: result,
@@ -177,16 +182,21 @@ export default function BadgeWecom({
   api,
   records,
   listen,
+  channel = 'voice',
 }: {
   admin: boolean;
   api: Api;
   records: Recording[];
   listen: Listen;
+  channel?: WecomChannel;
 }) {
+  const base = 'api/wecom/' + channel;
+  const title = {camera:'摄像头巡检',voice:'语音分析',phone:'电话录音'}[channel];
   const [settings, setSettings] = useState<Settings>(),
     [hook, setHook] = useState(''),
     [clock, setClock] = useState('09:00'),
     [enabled, setEnabled] = useState(false);
+  const [instructions, setInstructions] = useState('');
   const [day, setDay] = useState(''),
     [report, setReport] = useState<Report>(),
     [runs, setRuns] = useState<Run[]>([]);
@@ -203,6 +213,7 @@ export default function BadgeWecom({
           setSettings(s);
           setClock(s.clock);
           setEnabled(s.enabled);
+          setInstructions(s.instructions);
           setDay(s.yesterday);
         }
       })
@@ -210,7 +221,7 @@ export default function BadgeWecom({
     return () => {
       live = false;
     };
-  }, []);
+  }, [base]);
   useEffect(() => {
     if (!day) return;
     let live = true;
@@ -222,7 +233,7 @@ export default function BadgeWecom({
     return () => {
       live = false;
     };
-  }, [day, revision]);
+  }, [base, day, revision]);
   useEffect(() => {
     let live = true;
     const poll = () =>
@@ -235,7 +246,7 @@ export default function BadgeWecom({
       live = false;
       clearInterval(timer);
     };
-  }, []);
+  }, [base]);
   async function act(fn: () => Promise<void>) {
     setBusy(true);
     setMessage('');
@@ -255,8 +266,8 @@ export default function BadgeWecom({
     <div className="wc-page">
       <header className="bd-heading">
         <div>
-          <h1>企微连接</h1>
-          <p>挂牌与胸牌录音日报 · 内部门店管理群</p>
+          <h2>{title}日报</h2>
+          <p>内部门店管理群 · 每日发送北京时间前一天的数据</p>
         </div>
         <span className="tag">
           {settings ? (settings.enabled ? '自动发送已开启' : '自动发送已关闭') : '读取中'}
@@ -264,7 +275,7 @@ export default function BadgeWecom({
       </header>
       <section className="panel wc-card">
         <div className="wc-line">
-          <h2>群消息推送</h2>
+          <h2>{title}推送设置</h2>
           <span className="tag">{settings?.configured ? '已保存群地址' : '待配置'}</span>
         </div>
         <Guide />
@@ -278,6 +289,7 @@ export default function BadgeWecom({
                   webhook: hook.trim() || null,
                   clock,
                   enabled,
+                  instructions,
                 });
                 setSettings(s);
                 setHook('');
@@ -307,6 +319,10 @@ export default function BadgeWecom({
                 <input required type="time" value={clock} onChange={(e) => setClock(e.target.value)} />
               </label>
             </div>
+            <label>DeepSeek 消息编辑要求<textarea value={instructions} maxLength={1000} rows={3}
+              onChange={e => setInstructions(e.target.value)} placeholder="例如：先列待处理问题，再列当天完成情况；表达简明，保留待复核状态。"/></label>
+            <p>结构化摘要经脱敏后发送给 DeepSeek，原始图片、录音和逐字稿保存在本机。</p>
+            <p role="status">{settings.deepseek ? 'DeepSeek 已配置 · 消息由 DeepSeek 编辑' : 'DeepSeek 待配置：在服务账户设置 DEEPSEEK_API_KEY 后重启服务。'}</p>
             <div className="wc-actions">
               <button className="primary" disabled={busy}>
                 保存推送设置
@@ -336,9 +352,9 @@ export default function BadgeWecom({
       )}
       <section className="panel wc-card">
         <div className="wc-line">
-          <h2>录音日报预览</h2>
+          <h2>{title}每日结构化信息</h2>
           <label>
-            录制日期{' '}
+            数据日期{' '}
             <input
               type="date"
               max={settings?.yesterday}
@@ -352,7 +368,7 @@ export default function BadgeWecom({
         </div>
         {report && (
           <>
-            <p>
+            {channel === 'voice' ? <><p>
               {report.count} 段正式录音 · 已分析 {report.done} · 待分析 {report.pending} · 分析失败{' '}
               {report.failed}
             </p>
@@ -395,9 +411,20 @@ export default function BadgeWecom({
                 ))}
               </details>
             )}
-            <Entries title="待解决事项" items={report.tasks} listen={listen} />
+            <Entries title="待解决事项" items={report.tasks} listen={listen} /></> : <>
+              <p>{report.count} 条正式记录 · 已分析 {report.done} · 待分析 {report.pending} · 分析失败 {report.failed}</p>
+              {report.undated > 0 && <p>另有 {report.undated} 条缺少时间，未计入本日。</p>}
+              <p>{Object.entries(report.categories || report.reviews || {}).map(([name,count]) => `${name} ${count}`).join(' · ')}</p>
+              {[['重要发现',report.events],['待办事项',report.tasks]].map(([label,rows]) => <section key={label as string}>
+                <h3>{label as string}</h3>{(rows as Entry[]).length ? (rows as Entry[]).map((row,i) => <div className="wc-rule" key={i}>
+                  <div><strong>{row.title}</strong><small>{[row.point,row.result,row.state].filter(Boolean).join(' · ')}</small></div>
+                  <a className="text-button" href={channel==='camera'?'#vision/'+row.record:'#phone/'+row.record}>查看来源</a>
+                </div>) : <p>暂无有据可查的条目。</p>}
+              </section>)}
+              <p>仅汇总当日记录及其关联事项；已标误报、测试记录和已关闭工单不纳入待办。</p>
+            </>}
             <div className="wc-actions">
-              <button
+              {channel === 'voice' && <button
                 className="secondary"
                 disabled={busy}
                 onClick={() =>
@@ -408,7 +435,7 @@ export default function BadgeWecom({
                 }
               >
                 用已有转写检查话术
-              </button>
+              </button>}
               <button
                 className="secondary"
                 disabled={busy}
@@ -421,7 +448,7 @@ export default function BadgeWecom({
                   })
                 }
               >
-                预览群消息
+                {busy ? '正在处理…' : 'DeepSeek 编辑并预览'}
               </button>
               {admin && (
                 <button
@@ -438,6 +465,7 @@ export default function BadgeWecom({
                 </button>
               )}
             </div>
+            <p>发送时根据最新数据由 DeepSeek 重新编辑，并归档实际发送内容；可在发送记录中核对。</p>
           </>
         )}
       </section>

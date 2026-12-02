@@ -16,7 +16,7 @@ GROUPS = ("conclusions", "checks", "risks", "insights", "todos", "flow")
 
 def migrate(db):
     version = db.execute("PRAGMA user_version").fetchone()[0]
-    if version > 7:
+    if version > 8:
         raise RuntimeError("胸牌档案数据库版本高于本程序")
     if version == 0:
         db.executescript("""
@@ -126,6 +126,9 @@ def migrate(db):
 
     if version < 7:
         db.executescript(Path(__file__).with_name("wecom_schema.sql").read_text(encoding="utf-8"))
+
+    if version < 8:
+        db.executescript(Path(__file__).with_name("wecom_channels.sql").read_text(encoding="utf-8"))
 
 
 class Customer(BaseModel):

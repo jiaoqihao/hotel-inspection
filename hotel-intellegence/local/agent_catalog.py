@@ -99,6 +99,15 @@ GET /phone/reports phone_report 查询电话运营分析
 GET /phone/reports/export phone_report_export 导出电话运营指标
 """.strip()
 
+# Keep the assistant's normal business entry points in step with the independent daily channels.
+_daily_routes = [line for line in ROUTES.splitlines() if "/badge/wecom/" in line
+                 and not any(part in line for part in ("/bindings/", "/rules ", "/reviews/"))]
+for _channel, _label in (("camera", "摄像头巡检"), ("voice", "语音分析"), ("phone", "电话录音")):
+    for _line in _daily_routes:
+        _method, _suffix, _name, _description = _line.split(maxsplit=3)
+        ROUTES += "\n" + " ".join((_method, _suffix.replace("/badge/wecom/", "/wecom/" + _channel + "/"),
+                                  "wecom_" + _channel + "_" + _name.removeprefix("wecom_"), _label + "：" + _description))
+
 
 def obj(properties=None, required=()):
     return dict(
@@ -255,6 +264,8 @@ def catalog(app):
 def needs_confirmation(name, args):
     body = args.get("body") or {}
     return (
+        name.startswith("wecom_") and name.rsplit("_", 1)[-1] in {"send", "test", "resolve", "configure", "prepare"}
+        or
         name
         in {
             "batch_update",

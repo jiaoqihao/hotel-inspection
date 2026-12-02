@@ -2,13 +2,15 @@
 
 from datetime import date, timedelta
 import json
+import os
 from typing import Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field, SecretStr
 
-from local import access, badge_daily, badge_scripts as scripts
+from local import access, wecom_daily, badge_scripts as scripts
+from local.badge_analysis import AnalysisError
 from local.patrol import protect
 from local.wecom_delivery import HOOK, now_text, post_text
 
@@ -17,6 +19,7 @@ class Settings(BaseModel):
     webhook: SecretStr | None = None
     clock: str = Field(pattern=r"^(?:[01]\d|2[0-3]):[0-5]\d$")
     enabled: bool = False
+    instructions: str | None = Field(default=None, max_length=1000)
 
 
 class Binding(BaseModel):
@@ -59,15 +62,16 @@ def report_day(day):
     return day.isoformat()
 
 
-def router(delivery):
-    routes = APIRouter(prefix="/api/badge/wecom")
+def router(delivery, channel="voice", prefix="/api/badge/wecom"):
+    routes = APIRouter(prefix=prefix)
     connection = delivery.connection
 
     @routes.get("/settings")
     def settings():
         with connection() as db:
-            row = db.execute("SELECT secret IS NOT NULL,clock,enabled FROM badge_wecom_config").fetchone()
-        return dict(configured=bool(row[0]), clock=row[1], enabled=bool(row[2]), yesterday=report_day(None))
+            row = db.execute("SELECT secret IS NOT NULL,clock,enabled,instructions FROM badge_wecom_config WHERE channel=?", (channel,)).fetchone()
+        return dict(configured=bool(row[0]), clock=row[1], enabled=bool(row[2]), instructions=row[3],
+                    channel=channel, deepseek=bool(os.environ.get("DEEPSEEK_API_KEY", "").strip()), yesterday=report_day(None))
 
     @routes.put("/settings")
     def configure(body: Settings):
@@ -76,7 +80,7 @@ def router(delivery):
             raise HTTPException(400, "请粘贴从企业微信内部群复制的完整消息推送地址")
         with delivery.destination_lock, connection() as db:
             db.execute("BEGIN IMMEDIATE")
-            secret = db.execute("SELECT secret FROM badge_wecom_config").fetchone()[0]
+            secret = db.execute("SELECT secret FROM badge_wecom_config WHERE channel=?", (channel,)).fetchone()[0]
             if supplied:
                 try:
                     secret = protect(supplied.encode())
@@ -84,23 +88,24 @@ def router(delivery):
                     raise HTTPException(503, "当前服务账户无法加密保存地址") from None
                 db.execute(
                     """UPDATE badge_wecom_runs SET state='已取消',info='推送地址已更换',updated=?
-                              WHERE state NOT IN ('已发送','已取消')""",
-                    (now_text(),),
+                              WHERE channel=? AND state NOT IN ('已发送','已取消')""",
+                    (now_text(), channel),
                 )
             if body.enabled and not secret:
                 raise HTTPException(400, "请先填写群 Webhook")
             db.execute(
-                "UPDATE badge_wecom_config SET secret=?,clock=?,enabled=?", (secret, body.clock, body.enabled)
+                "UPDATE badge_wecom_config SET secret=?,clock=?,enabled=?,instructions=coalesce(?,instructions) WHERE channel=?",
+                (secret, body.clock, body.enabled, body.instructions.strip() if body.instructions is not None else None, channel)
             )
         return settings()
 
     @routes.post("/test")
     def test():
         with delivery.destination_lock, connection() as db:
-            secret = db.execute("SELECT secret FROM badge_wecom_config").fetchone()[0]
+            secret = db.execute("SELECT secret FROM badge_wecom_config WHERE channel=?", (channel,)).fetchone()[0]
             if not secret:
                 raise HTTPException(409, "请先保存群 Webhook")
-            state, info, _ = post_text(secret, "栖鉴连接测试 · 此条消息仅用于确认门店管理群。")
+            state, info, _ = post_text(secret, f"栖鉴连接测试 · {wecom_daily.CHANNELS[channel]} · 此条为测试消息，仅用于确认门店管理群。")
         if state != "已发送":
             raise HTTPException(502, info)
         return {"message": "企微已接收测试消息，请在目标群确认。"}
@@ -109,25 +114,30 @@ def router(delivery):
     def preview(day: date | None = None):
         with connection() as db:
             db.execute("BEGIN")
-            return badge_daily.report(db, report_day(day))
+            return wecom_daily.report(db, report_day(day), channel)
 
     @routes.post("/message-preview")
     def message_preview(body: Send):
         day = report_day(body.day)
         with connection() as db:
             db.execute("BEGIN")
-            snap = badge_daily.report(db, day)
-            last = db.execute("SELECT max(revision) FROM badge_wecom_runs WHERE day=?", (day,)).fetchone()[0]
-        return {"parts": badge_daily.outbound(snap, (last + int(body.update)) if last else 1)}
+            snap = wecom_daily.report(db, day, channel)
+            last = db.execute("SELECT max(revision) FROM badge_wecom_runs WHERE channel=? AND day=?", (channel, day)).fetchone()[0]
+            instructions = db.execute("SELECT instructions FROM badge_wecom_config WHERE channel=?", (channel,)).fetchone()[0]
+        try:
+            return {"parts": wecom_daily.outbound(snap, (last + int(body.update)) if last else 1, instructions)}
+        except AnalysisError as exc:
+            raise HTTPException(503, str(exc)) from None
 
     @routes.post("/prepare")
     def prepare(body: Send):
-        errors = delivery.prepare(report_day(body.day))
+        report_day(body.day)
+        errors = delivery.prepare(report_day(body.day)) if channel == "voice" else 0
         return {"message": f"已检查已有转写，{errors} 段暂未完成，可稍后重试。"}
 
     @routes.post("/send")
     def send(body: Send):
-        return {"id": delivery.enqueue(report_day(body.day), body.update, previous=body.previous)}
+        return {"id": delivery.enqueue(report_day(body.day), body.update, previous=body.previous, channel=channel)}
 
     @routes.get("/history")
     def history():
@@ -135,21 +145,24 @@ def router(delivery):
             return [
                 dict(row)
                 for row in db.execute("""SELECT id,day,revision,state,sent,json_array_length(parts) AS total,
-                info,updated FROM badge_wecom_runs ORDER BY id DESC LIMIT 60""")
+                info,updated FROM badge_wecom_runs WHERE channel=? ORDER BY id DESC LIMIT 60""", (channel,))
             ]
 
     @routes.get("/history/{run}")
     def snapshot(run: int):
         with connection() as db:
-            row = db.execute("SELECT parts FROM badge_wecom_runs WHERE id=?", (run,)).fetchone()
+            row = db.execute("SELECT parts FROM badge_wecom_runs WHERE id=? AND channel=?", (run, channel)).fetchone()
             if not row:
                 raise HTTPException(404, "发送记录不存在")
             return {"parts": json.loads(row[0])}
 
     @routes.post("/history/{run}")
     def resolve(run: int, body: Resolution):
-        delivery.resolve(run, body.action)
+        delivery.resolve(run, body.action, channel=channel)
         return {"ok": True}
+
+    if prefix != "/api/badge/wecom":
+        return routes
 
     @routes.get("/bindings/{device}")
     def bindings(device: int):

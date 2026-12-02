@@ -63,7 +63,7 @@ class BadgeArchiveTests(unittest.TestCase):
             db.commit()
             badge_archive.migrate(db)
             badge_archive.migrate(db)
-            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 7)
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 8)
         self.client = TestClient(server.app, headers={"x-local-token": server.TOKEN})
         self.addCleanup(self.client.close)
 
@@ -345,6 +345,9 @@ class BadgeArchiveTests(unittest.TestCase):
                              report=dict(scene="其他",scenes=["其他"],coverage=[],todos=[dict(title="历史待办",done=True)]),
                              segments=segments(text), status="done"))
         with server.connection() as db:
+            # A real v5 archive predates the v7/v8 WeCom tables.
+            for table in ("badge_wecom_runs", "badge_wecom_config", "badge_script_versions", "badge_wearers"):
+                db.execute("DROP TABLE " + table)
             db.execute("PRAGMA user_version=5")
             badge_archive.migrate(db)
             badge_archive.migrate(db)
