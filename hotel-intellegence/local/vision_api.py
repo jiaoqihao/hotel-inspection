@@ -8,7 +8,6 @@ import os
 from pathlib import Path
 import shutil
 import sqlite3
-import subprocess
 import threading
 import time
 import uuid
@@ -16,25 +15,20 @@ import uuid
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel, Field
-import requests
 
 from local import workspaces
-from local.local_ports import VISION_PORT
 from local.patrol import valid_hotel
-from local.setup_vision import FILES, MODEL, PROJECTOR
 from local.frontdesk_pose import CHECK, GESTURE_VERSION, NO_EVENT, TURN_NO_EVENT, SCENE, pose_ready, scan
 from local.frontdesk_review import archived_lower_views, check_person, check_lower_body
-from local.vision_model import IMAGE, VIDEO, PROFILES, URL, encoded_image, inspect_group, media_groups
+from local.vision_model import IMAGE, VIDEO, PROFILES, api_config, model_name, encoded_image, inspect_group, media_groups
 
 router = APIRouter(prefix='/api/vision')
 ROOT = Path(os.environ.get('HOTEL_VOICE_DATA', str(Path(os.environ['LOCALAPPDATA']) / 'HotelVoice')))
 STORE = ROOT / 'inspections'
-WEIGHTS = ROOT / 'models/vision'
 STORE.mkdir(parents=True, exist_ok=True)
 POOL = ThreadPoolExecutor(max_workers=1)
 LOCK = threading.RLock()
 SLOTS = threading.BoundedSemaphore(4)
-MODEL_NAME = 'Qwen2.5-VL-3B-Instruct · Q4_K_M'
 INDEX = ROOT / 'inspection-index.sqlite3'
 SUMMARY = ('id', 'filename', 'created', 'scene', 'state', 'review')
 
@@ -103,40 +97,15 @@ for existing in STORE.glob('*/report.json'):
 
 
 def installed():
-    return all((WEIGHTS / name).is_file() and (WEIGHTS / name).stat().st_size == size
-               for name, (size, _) in FILES.items())
-
-
-def ready():
     try:
-        return requests.get(URL + '/health', timeout=1).ok
-    except requests.RequestException:
+        api_config()
+        return True
+    except ValueError:
         return False
 
 
 def ensure_model():
-    if ready():
-        return
-    exe = (ROOT / 'llama/llama-server.exe' if os.name == 'nt'
-           else Path(os.environ.get('HOTEL_LLAMA_SERVER', ROOT / 'llama/llama-server')))
-    if not installed() or not exe.exists():
-        raise ValueError('模型或运行库未就绪。请完成视觉模型安装。')
-    args = [str(exe), '-m', str(WEIGHTS / MODEL), '--mmproj', str(WEIGHTS / PROJECTOR),
-            '--alias', 'hotel-vision', '--host', '127.0.0.1', '--port', str(VISION_PORT),
-            *(['-ngl', '99', '--device', 'Vulkan0'] if os.name == 'nt'
-              else ['-ngl', '0', '-t', '2', '--sleep-idle-seconds', '30']),
-            '-c', '8192', '--parallel', '1',
-            '--image-max-tokens', '768', '--no-webui', '--no-warmup', '--log-disable']
-    with (ROOT / 'vision-model.log').open('ab') as log:
-        proc = subprocess.Popen(args, stdout=log, stderr=log, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
-    for _ in range(90):
-        if ready():
-            return
-        if proc.poll() is not None:
-            raise ValueError('视觉模型启动失败，请检查 vision-model.log 与可用显存。')
-        time.sleep(1)
-    proc.terminate()
-    raise ValueError('视觉模型启动超时，请重新分析。')
+    api_config()
 
 
 def store_event(folder, event, prefix, live=False):
@@ -177,7 +146,7 @@ def inspect_event(folder, report, event):
 
 def run(folder, report, manual=True):
     try:
-        report.update(state='分析中', error='')
+        report.update(state='分析中', error='', model=model_name())
         save(folder, report)
         checks = report['checks']
         if report.get('gestureVersion') and 'captureEvent' not in report:
@@ -222,7 +191,7 @@ def run(folder, report, manual=True):
     except Exception as exc:
         logging.getLogger(__name__).exception('Vision inspection failed for %s', folder.name)
         report.update(state='失败', error=str(exc)[:220] if isinstance(exc, ValueError)
-                      else '无法解码媒体或本地模型推理失败。请检查文件与本地服务后重试。')
+                      else '无法解码媒体或视觉 API 分析失败。请检查文件与云端服务后重试。')
     finally:
         try:
             save(folder, report)
@@ -284,7 +253,7 @@ def submit_event(camera, event):
     folder.mkdir()
     try:
         captured = datetime.fromtimestamp(event.stamp, timezone.utc)
-        report = dict(id=job, model=MODEL_NAME, created=captured.isoformat(), kind='举手仪容检查',
+        report = dict(id=job, model=model_name(), created=captured.isoformat(), kind='举手仪容检查',
                       filename=camera['name']+' · 举手仪容检查 '+captured.astimezone().strftime('%H:%M:%S'),
                       scene=SCENE, checks=[CHECK], standard=camera['standard'], cameraId=camera['id'], hotel=camera.get('hotel',''),
                       tieStyle=camera['tieStyle'], hairStyle=camera['hairStyle'], gestureVersion=GESTURE_VERSION, gestureClockVersion=2,
@@ -307,7 +276,7 @@ def submit_capture(camera, samples, captured, run_id):
             image.save(folder / name, quality=90)
             frames.append({'file': name, 'seconds': stamp})
         created = datetime.fromtimestamp(captured, timezone.utc)
-        report = dict(id=run_id, model=MODEL_NAME, created=created.isoformat(),
+        report = dict(id=run_id, model=model_name(), created=created.isoformat(),
                       filename=camera['name']+' · '+created.astimezone().strftime('%m-%d %H:%M:%S'),
                       scene=camera['scene'], checks=[name for name in PROFILES[camera['scene']]
                           if camera['scene'] != SCENE or name != CHECK], standard=camera['standard'],
@@ -327,7 +296,7 @@ def status():
     hotel = workspaces.camera_scope()
     with report_index() as db:
         hotels = [hotel] if hotel is not None else [r[0] for r in db.execute('SELECT DISTINCT hotel FROM jobs ORDER BY hotel')]
-    return {'installed': installed(), 'model': MODEL_NAME, 'profiles': PROFILES, 'poseInstalled': pose_ready(), 'hotels': hotels}
+    return {'installed': installed(), 'provider': 'remote', 'model': model_name(), 'profiles': PROFILES, 'poseInstalled': pose_ready(), 'hotels': hotels}
 
 
 @router.get('/jobs')
@@ -417,7 +386,7 @@ def create(file: UploadFile = File(...), scene: str = Form('公区卫生'), inte
     except (ValueError, TypeError):
         raise HTTPException(400, '请选择有效的检查项')
     if not installed():
-        raise HTTPException(503, '本地视觉模型尚未就绪')
+        raise HTTPException(503, '视觉 API 尚未配置，请设置地址、模型和密钥')
     gesture_scan = ext in VIDEO and scene == SCENE and CHECK in selected
     if gesture_scan and not pose_ready():
         raise HTTPException(503, '姿态模型未安装，请运行 python -m local.setup_vision')
@@ -435,7 +404,7 @@ def create(file: UploadFile = File(...), scene: str = Form('公区卫生'), inte
                 out.write(block)
         if not size:
             raise HTTPException(400, '文件为空')
-        report = {'id': folder.name, 'model': MODEL_NAME, 'created': datetime.now(timezone.utc).isoformat(),
+        report = {'id': folder.name, 'model': model_name(), 'created': datetime.now(timezone.utc).isoformat(),
                   'filename': Path(file.filename).name, 'extension': ext, 'hotel': hotel, 'scene': scene, 'checks': selected,
                   'standard': standard.strip(), 'interval': interval, 'state': '排队中', 'error': '',
                   'review': '待复核', 'groups': [], 'kind': '图片' if ext in IMAGE else '视频'}
@@ -478,7 +447,7 @@ def retest_saved(folder, report, settings, patrol=None):
         if 'gestureCount' in report:
             report['gestureCount'] = sum('gesture' in group for group in groups)
         report.update(settings)
-        report.update(groups=groups, retestedAt=datetime.now(timezone.utc).isoformat(), retestError='')
+        report.update(groups=groups, model=model_name(), retestedAt=datetime.now(timezone.utc).isoformat(), retestError='')
     except Exception as exc:
         logging.getLogger(__name__).exception('Vision retest failed for %s', folder.name)
         report['retestError'] = (str(exc)[:200] if isinstance(exc,ValueError) else '无法读取证据或模型运行失败。') + ' 已保留上次结果。'

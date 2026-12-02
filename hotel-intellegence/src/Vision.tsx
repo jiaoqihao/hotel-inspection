@@ -144,6 +144,7 @@ export default function Vision({token,pending,setPending,canExport=true}: {token
     {(error || refreshError) && <p role="alert" className="work-notice">{error || refreshError}</p>}
     {creating && <section className="work-card vision-card vision-compose">
       <h2>巡检素材</h2>
+      <p className="work-muted">采样画面和检查标准将发送至已配置的云端视觉 API，原始视频保留在本机。</p>
       <input hidden ref={fileInput} type="file" accept=".jpg,.jpeg,.png,.bmp,.webp,.mp4,.mov,.mkv,.avi,.m4v,.webm" onChange={e=>setFile(e.target.files?.[0] || null)}/>
       <button className="vision-upload" onClick={()=>fileInput.current?.click()}>
         <span className="work-icon"><Upload size={22}/></span><strong>{file?.name || '选择图片或视频'}</strong>
@@ -160,8 +161,8 @@ export default function Vision({token,pending,setPending,canExport=true}: {token
       <details className="vision-group"><summary>导入场景检查模板</summary><p>JSON 示例</p><code>{JSON.stringify({scene:'公区卫生',checks:['地面垃圾','物品乱堆'],standard:'只检查通道可见地面。'})}</code><label>模板文件<input type="file" accept=".json" onChange={e=>importTemplate(e.target.files?.[0])}/></label></details>
       <p className="muted">{gestureScan ? '每秒约取 4 帧，识别全身正对镜头、单手举过肩保持半秒的动作。其他检查项最多选取 8 个时间窗口。' : '每段选取最多 8 个时间窗口，每个窗口最多 3 帧。长视频会拉大窗口间隔，短时事件可能未被采到。'}</p>
       {gestureScan && setup?.poseInstalled===false && <p role="alert">姿态模型未安装，请运行 python -m local.setup_vision。</p>}
-      <div className="compose-foot"><button className="primary" disabled={busy || !file || !token || !chosen.length || !setup?.installed || (gestureScan && setup.poseInstalled===false) || interval<1 || interval>120} onClick={submit}>{busy?'正在提交…':'开始本地分析'}</button>
-      <small>{setup ? (setup.installed ? setup.model : '等待本地视觉模型安装') : '正在连接巡检服务…'}</small></div></section>}
+      <div className="compose-foot"><button className="primary" disabled={busy || !file || !token || !chosen.length || !setup?.installed || (gestureScan && setup.poseInstalled===false) || interval<1 || interval>120} onClick={submit}>{busy?'正在提交…':'开始云端分析'}</button>
+      <small>{setup ? (setup.installed ? setup.model : '等待视觉 API 配置') : '正在连接巡检服务…'}</small></div></section>}
     {id && !report && !refreshError && <p role="status">正在读取巡检记录…</p>}
     {id && report && <section className="work-card vision-card vision-report"><div className="section-title"><div><h2>{report.filename}</h2><p>{report.hotel||'未分配酒店'} · {report.scene} · {report.kind}　<StateTag value={report.state}/> <StateTag value={report.review}/></p></div>
       <div className="vision-checks"><button className="secondary small" disabled={busy || !token || !['已完成','失败'].includes(report.state)} onClick={()=>action()}>{report.state==='复测中'?'复测中…':'复测'}</button>

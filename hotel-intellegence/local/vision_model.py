@@ -1,15 +1,35 @@
-"""Hotel inspection profiles, media sampling, and local visual inference."""
+"""Hotel inspection profiles, media sampling, and cloud visual inference."""
 import base64
 import io
 import json
 import math
+import os
+from urllib.parse import urlsplit
 
 import av
 from PIL import Image, ImageOps
 import requests
+from jsonschema import ValidationError, validate
 
 from local.camera_collector.capture import thumbnail
-from local.local_ports import VISION_URL as URL
+
+def api_config():
+    if os.environ.get('HOTEL_VISION_PROVIDER', 'remote').strip() != 'remote':
+        raise ValueError('视觉巡检仅使用云端 API，请将 HOTEL_VISION_PROVIDER 设置为 remote。')
+    base = os.environ.get('HOTEL_VISION_API_BASE', 'https://dashscope.aliyuncs.com/compatible-mode/v1').strip().rstrip('/')
+    model = os.environ.get('HOTEL_VISION_MODEL', 'qwen3-vl-plus').strip()
+    key = os.environ.get('HOTEL_VISION_API_KEY', '').strip()
+    endpoint = urlsplit(base)
+    if (endpoint.scheme != 'https' or not endpoint.hostname or endpoint.username
+            or endpoint.password or endpoint.query or endpoint.fragment):
+        raise ValueError('请配置有效的 HTTPS 视觉 API 地址。')
+    if not key or not model:
+        raise ValueError('视觉 API 未配置，请设置 HOTEL_VISION_API_KEY 和 HOTEL_VISION_MODEL。')
+    return base, model, key
+
+
+def model_name():
+    return os.environ.get('HOTEL_VISION_MODEL', 'qwen3-vl-plus').strip() + ' · API'
 
 CHECKS = {
     '仪容仪表': '只检查可辨认的前台员工工服是否明显不整。无法确认员工或衣着细节时选不可判定。',
@@ -90,14 +110,33 @@ def object_schema(fields):
 
 
 def ask_vision(prompt, pictures, schema, max_tokens):
+    base, model, key = api_config()
+    prompt += '\n仅返回符合以下 JSON Schema 的 JSON 对象，不要输出 Markdown：\n' + json.dumps(schema, ensure_ascii=False)
     content = [{'type': 'text', 'text': prompt}]
     content.extend({'type': 'image_url', 'image_url': {'url': pic}} for pic in pictures)
-    response = requests.post(URL + '/v1/chat/completions', timeout=(3, 240), json={
-        'model': 'hotel-vision', 'messages': [{'role': 'user', 'content': content}],
-        'temperature': 0, 'max_tokens': max_tokens,
-        'response_format': {'type': 'json_schema', 'json_schema': {'name': 'inspection', 'schema': schema}}})
-    response.raise_for_status()
-    return json.loads(response.json()['choices'][0]['message']['content'])
+    try:
+        response = requests.post(base + '/chat/completions', timeout=(10, 120),
+                                 headers={'Authorization': 'Bearer ' + key}, json={
+            'model': model, 'messages': [{'role': 'user', 'content': content}],
+            'temperature': 0, 'max_tokens': max(512, max_tokens), 'enable_thinking': False,
+            'response_format': {'type': 'json_object'}})
+        response.raise_for_status()
+    except requests.RequestException as exc:
+        status = exc.response.status_code if exc.response is not None else None
+        if status in (401, 403):
+            raise ValueError('视觉 API 鉴权失败，请检查密钥及模型调用权限。') from None
+        if status == 429:
+            raise ValueError('视觉 API 限流或额度不足，请检查服务额度后重试。') from None
+        raise ValueError('视觉 API 请求失败或超时，请检查云端服务后重试。') from None
+    try:
+        choice = response.json()['choices'][0]
+        if choice.get('finish_reason') == 'length':
+            raise ValueError('视觉 API 输出达到长度限制，请重试。')
+        result = json.loads(choice['message']['content'])
+        validate(result, schema)
+        return result
+    except (KeyError, IndexError, TypeError, json.JSONDecodeError, ValidationError):
+        raise ValueError('视觉 API 未返回完整有效的逐项结果，请重试。') from None
 
 
 def finding(entry, name):

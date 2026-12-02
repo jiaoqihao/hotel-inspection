@@ -4,7 +4,7 @@
 
 ## 启用服务器
 
-1. 更新服务器上的栖鉴应用，确认已部署视觉模型。在部署账户的终端执行 `python3 -c "import secrets; print(secrets.token_urlsafe(32))"` 生成该门店的专用采集密钥。
+1. 更新服务器上的栖鉴应用，确认已配置云端视觉 API（HOTEL_VISION_PROVIDER=remote、HOTEL_VISION_API_BASE、HOTEL_VISION_MODEL、HOTEL_VISION_API_KEY）。在部署账户的终端执行 `python3 -c "import secrets; print(secrets.token_urlsafe(32))"` 生成该门店的专用采集密钥。
 2. 在现有 `~/qijian/config/service.env` 中设置 `HOTEL_PATROL_CAPTURE_MODE=frontdesk` 和 `HOTEL_COLLECTOR_TOKEN=<生成的密钥>`，保持文件权限为 0600。保留现有 HTTPS 门店入口及用于解密点位的 `HOTEL_CREDENTIAL_KEY`，执行 `systemctl --user restart qijian.service`。
 3. 在工作台进入「摄像头巡检 → 添加点位」，填写前台电脑可访问的 RTSP 地址，设置场景和间隔。已有点位直接沿用。模式设置对这台服务器管理的全部点位生效。
 
@@ -50,7 +50,7 @@ $buildDir = Join-Path $env:TEMP 'HotelCameraCollector-build'
 & "$collectorEnv\Scripts\python.exe" -m PyInstaller --noconfirm --clean --onefile --console --name HotelCameraCollector --collect-all av --distpath ../../dist-local-collector --workpath "$buildDir\work" --specpath "$buildDir\spec" collector.py
 ```
 
-无人值守运行可通过进程环境同时提供 `HOTEL_COLLECTOR_SERVER` 和 `HOTEL_COLLECTOR_TOKEN`。使用 `--once` 可检查连接，并在有到期点位时完成一轮采集。现场验收需核对前台到摄像头的 RTSP 账号和网络、到服务器的 HTTPS 证书和路径、服务器视觉模型及实际取景是否满足检查所需。
+无人值守运行可通过进程环境同时提供 `HOTEL_COLLECTOR_SERVER` 和 `HOTEL_COLLECTOR_TOKEN`。使用 `--once` 可检查连接，并在有到期点位时完成一轮采集。现场验收需核对前台到摄像头的 RTSP 账号和网络、到服务器的 HTTPS 证书和路径、服务器视觉 API 配置及实际取景是否满足检查所需。
 
 管理员也可在[多酒店工作台的 SSH 设置](../../多酒店工作台.md#ssh-连接前台主机)中连接前台主机，通过按酒店验证的隧道收发采集任务和图片。
 
