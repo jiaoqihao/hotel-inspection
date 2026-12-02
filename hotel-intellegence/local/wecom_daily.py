@@ -170,6 +170,8 @@ def outbound(snapshot, revision, instructions=""):
     lines = ["数据概况", f"正式记录 {snapshot['count']}，已分析 {snapshot['done']}，待分析 {snapshot['pending']}，失败 {snapshot['failed']}。"]
     if snapshot["undated"]:
         lines.append(f"另有 {snapshot['undated']} 条缺少时间，未计入本日。")
+    if snapshot['day'] == badge_scripts.local_day().isoformat():
+        lines.append("当日数据截至本次生成时刻，后续新增记录可发送更新版。")
     for key, label in (("findings", "重要发现"), ("tasks", "待办事项"), ("notes", "数据说明")):
         rows = sections.get(key)
         if not isinstance(rows, list) or not rows or len(rows) > 20:

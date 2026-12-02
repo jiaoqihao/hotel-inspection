@@ -1,10 +1,12 @@
 """Front-desk capture protocol with synthetic camera frames and isolated storage."""
 from concurrent.futures import Future, ThreadPoolExecutor
 import json
+from io import StringIO
 import os
 from pathlib import Path
 import sqlite3
 import tempfile
+import time
 import unittest
 from unittest.mock import Mock, patch
 
@@ -87,6 +89,58 @@ class CollectorTests(unittest.TestCase):
                          'https://store.invalid/qijian/api/patrol/collector/')
         with self.assertRaises(ValueError):
             collector.endpoint('http://store.invalid')
+
+    def test_hung_decoder_is_killed_and_failure_releases_task(self):
+        task = self.post('claim', {}).json()['task']
+        # Run a real blocked child, with no camera traffic or credentials on argv.
+        script = self.patrol.root / 'blocked.py'
+        script.write_text('import time\ntime.sleep(60)\n', encoding='utf-8')
+        started = time.monotonic()
+        with patch.object(collector, '__file__', str(script)), patch.object(collector, 'CAPTURE_TIMEOUT', .2):
+            payload = collector.bounded_collect(task)
+        self.assertLess(time.monotonic() - started, 5)
+        self.assertEqual(payload, {'id': task['id'], 'failure': 'capture'})
+        self.assertEqual(self.post('result', payload).json(), {'job': None})
+        with self.patrol.connection() as db:
+            db.execute('UPDATE cameras SET due=0')
+        next_task = self.post('claim', {}).json()['task']
+        self.assertNotEqual(next_task['id'], task['id'])
+
+    def test_cycle_retries_same_payload_after_lost_upload_receipt(self):
+        task = {'id': 'a'*32, 'timeout': 120}
+        payload = {'id': task['id'], 'failure': 'capture'}
+        with (patch.object(collector, 'bounded_collect', return_value=payload),
+              patch.object(collector, 'post', side_effect=[{'task': task},
+                    collector.requests.ReadTimeout(), {'job': None}]) as post,
+              patch.object(collector.time, 'sleep')):
+            self.assertIsNone(collector.cycle(Mock(), 'http://127.0.0.1:8765/api/patrol/collector/'))
+        self.assertEqual(post.call_args_list[1].args[2], payload)
+        self.assertEqual(post.call_args_list[2].args[2], payload)
+
+    def test_capture_child_uses_stdin_without_loading_connection_settings(self):
+        task = {'id': 'a'*32, 'url': 'rtsp://synthetic.invalid/test', 'sequence': False}
+        with (patch.object(collector.sys, 'argv', ['collector.py', '--capture-once']),
+              patch.object(collector.sys, 'stdin', StringIO(json.dumps(task))),
+              patch.object(collector.sys, 'stdout', StringIO()) as output,
+              patch.object(collector, 'settings') as settings,
+              patch.object(collector, 'capture', return_value=[(None, Image.new('RGB', (64,48)))])):
+            self.assertEqual(collector.main(), 0)
+        payload = json.loads(output.getvalue())
+        self.assertEqual(payload['id'], task['id'])
+        self.assertEqual(len(payload['frames']), 1)
+        settings.assert_not_called()
+
+    def test_capture_reconnects_after_timeout_without_leaking_credentials(self):
+        task = {'id': 'a'*32, 'url': 'rtsp://synthetic:private@camera.invalid/test', 'sequence': False}
+        payload = dict(id=task['id'], captured=time.time(), frames=[{'seconds': None, 'jpeg': 'synthetic'}])
+        with patch.object(collector.subprocess, 'run', side_effect=[
+                collector.subprocess.TimeoutExpired('child', 30),
+                collector.subprocess.CompletedProcess('child', 0, json.dumps(payload).encode())]) as run:
+            self.assertEqual(collector.bounded_collect(task), payload)
+        self.assertEqual(run.call_count, 2)
+        for call in run.call_args_list:
+            self.assertNotIn('private', str(call.args))
+            self.assertEqual(json.loads(call.kwargs['input']), task)
 
     def test_two_hotels_share_camera_address_but_not_tasks_or_receipts(self):
         from local import server
