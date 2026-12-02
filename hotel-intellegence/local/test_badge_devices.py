@@ -92,6 +92,9 @@ class DeviceTests(unittest.TestCase):
     def test_v3_migration_preserves_history_and_cursor(self):
         with self.connection() as db:
             db.execute('DROP TABLE badge_devices')
+            # Recreate the historical schema, not only its version number.
+            for table in ('badge_wecom_runs', 'badge_wecom_config', 'badge_script_versions', 'badge_wearers'):
+                db.execute('DROP TABLE ' + table)
             db.execute('PRAGMA user_version=3')
             db.execute('UPDATE badge_sync_config SET devices=?', (json.dumps([dict(number='QA',source='挂牌')]),))
             db.execute("INSERT INTO badge_sync_cursor VALUES('test','QA','2026-11-24','2026-11-20')")
